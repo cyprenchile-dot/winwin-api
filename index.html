@@ -92,6 +92,8 @@
         .btn-danger { background: #ef4444; color: white; }
         .btn-report { background: var(--accent-purple); color: white; }
         .btn-counter { background: #f59e0b; color: #000; }
+        .btn-reset-day { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+        .btn-reset-day:hover { background: #f59e0b; color: #000; }
         .btn-delete { background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
         .btn-delete:hover { background: #ef4444; color: white; }
 
@@ -346,6 +348,7 @@
     <script>
         let currentRole = 'gerencia';
         let soundEnabled = true;
+        const ADMIN_RESET_PIN = '4171';
 
         const ctx = document.getElementById('salesChart').getContext('2d');
         const salesChart = new Chart(ctx, {
@@ -399,6 +402,8 @@
         let editMarker = null;
         let selectedLat = -33.4489;
         let selectedLng = -70.6693;
+        let isSyncing = false;
+        let lastSyncTimestamp = 0;
 
         window.addEventListener('DOMContentLoaded', () => {
             fleetMap = L.map('dashboard-map').setView([-33.4489, -70.6693], 11);
@@ -462,7 +467,7 @@
                 noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
                 noise.connect(filter);
                 filter.connect(noiseGain);
-                noiseGain.gain.connect(audioCtx.destination);
+                noiseGain.connect(audioCtx.destination);
                 noise.start(now);
                 noise.stop(now + 0.04);
             } catch(e) {
@@ -663,18 +668,26 @@
 
         function saveStateAndSync() {
             if (machines.length === 0) return;
+            isSyncing = true;
+            lastSyncTimestamp = Date.now();
             saveToLocalStorage();
             fetch('https://winwin-api-v2.onrender.com/api/sync-fleet', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ machines: machines, dailyLedger: dailyLedger, auditLogs: auditLogs })
-            }).catch(e => console.log("Sincronización pendiente", e));
+            })
+            .catch(e => console.log("Sincronización pendiente", e))
+            .finally(() => {
+                setTimeout(() => { isSyncing = false; }, 1500);
+            });
         }
 
         async function fetchTelemetry() {
+            if (isSyncing && (Date.now() - lastSyncTimestamp < 6000)) return;
             try {
                 const response = await fetch('https://winwin-api-v2.onrender.com/api/sync-fleet', { signal: AbortSignal.timeout(5000) });
                 if(response.ok) {
+                    if (isSyncing && (Date.now() - lastSyncTimestamp < 6000)) return;
                     const data = await response.json();
                     if(data && Array.isArray(data.machines) && data.machines.length > 0) {
                         data.machines.forEach(newM => {
@@ -702,15 +715,45 @@
         }
 
         function resetDailySalesManual() {
-            if (confirm("¿Estás seguro de reiniciar las ventas de hoy a $0 CLP para todas las máquinas?")) {
+            let pin = prompt("🔒 Ingresa la clave de seguridad para reiniciar la Venta del Día de TODA la flota:");
+            if (pin === null) return;
+            if (pin.trim() !== ADMIN_RESET_PIN) {
+                alert("❌ Clave incorrecta. Operación cancelada.");
+                return;
+            }
+            if (confirm("¿Estás seguro de reiniciar las ventas de hoy a $0 CLP para TODAS las máquinas?")) {
                 let todayStr = getChileDateStr();
                 machines.forEach(m => {
-                    if (!m.dailyLogs) m.dailyLogs = {};
+                    if (!m.dailyLogs || typeof m.dailyLogs !== 'object' || Array.isArray(m.dailyLogs)) m.dailyLogs = {};
                     m.dailyLogs[todayStr] = 0;
                 });
-                saveStateAndSync();
                 updateUI();
-                alert("✅ Ventas de hoy restablecidas a $0 CLP con éxito.");
+                logAuditEvent("RESET VENTA DÍA (GLOBAL)", "Toda la Flota", null, `Ventas del día (${todayStr}) restablecidas a $0 CLP con clave de seguridad`);
+                alert("✅ Ventas de hoy restablecidas a $0 CLP en toda la flota con éxito.");
+            }
+        }
+
+        function resetMachineDailySales(index) {
+            if (index === undefined || index < 0 || !machines[index]) return;
+            let m = machines[index];
+            let todayStr = getChileDateStr();
+            let currentTodaySales = (m.dailyLogs && m.dailyLogs[todayStr]) ? m.dailyLogs[todayStr] : 0;
+
+            let pin = prompt(`🔒 Ingresa la clave de seguridad para borrar la Venta del Día ($${currentTodaySales.toLocaleString()} CLP) de "${m.name}":`);
+            if (pin === null) return;
+            if (pin.trim() !== ADMIN_RESET_PIN) {
+                alert("❌ Clave incorrecta. Operación cancelada.");
+                return;
+            }
+
+            if (confirm(`¿Confirmas reiniciar a $0 CLP la Venta del Día únicamente para "${m.name}"?`)) {
+                if (!m.dailyLogs || typeof m.dailyLogs !== 'object' || Array.isArray(m.dailyLogs)) {
+                    m.dailyLogs = {};
+                }
+                m.dailyLogs[todayStr] = 0;
+                updateUI();
+                logAuditEvent("RESET VENTA DÍA (INDIVIDUAL)", m.name, null, `Venta del día (${todayStr}) reiniciada de $${currentTodaySales.toLocaleString()} CLP a $0 CLP con clave`);
+                alert(`✅ Venta del día de "${m.name}" restablecida a $0 CLP con éxito.`);
             }
         }
 
@@ -1042,6 +1085,7 @@
                         <button class="btn-sm btn-edit" onclick="openEditModal(${index})">✏️ Editar</button>
                         <button class="btn-sm btn-pause" onclick="toggleMachine(${index})">${m.active !== false ? 'Pausar' : 'Activar'}</button>
                         <button class="btn-sm btn-danger" onclick="resetMachineBox(${index})">Vaciar Box</button>
+                        <button class="btn-sm btn-reset-day" onclick="resetMachineDailySales(${index})" title="Borrar venta del día con clave">🔄 Reset Día</button>
                         <button class="btn-sm btn-report" onclick="openMachineReport(${index})">📄 Informe</button>
                         <button class="btn-sm btn-delete" onclick="deleteMachine(${index})">🗑</button>
                     `;
@@ -1164,8 +1208,8 @@
                 }
                 prizeChangesStr = ` | Premios Ini: ${m.prizeInitial}, Premios Fin: ${rawPFinalNum}`;
             }
-            logAuditEvent("ACTUALIZACIÓN DE CONTADORES", m.name, null, `Monedas Ini: ${m.coinInitial}, Monedas Fin: ${rawFinalNum}${prizeChangesStr}`);
             updateUI();
+            logAuditEvent("ACTUALIZACIÓN DE CONTADORES", m.name, null, `Monedas Ini: ${m.coinInitial}, Monedas Fin: ${rawFinalNum}${prizeChangesStr}`);
             closeCounterModal();
             alert("✅ Contadores físicos actualizados con éxito.");
         }
@@ -1221,8 +1265,8 @@
             m.location = document.getElementById('edit-location').value || 'Local por definir';
             m.lat = selectedLat;
             m.lng = selectedLng;
-            logAuditEvent("EDICIÓN DE TERMINAL", m.name, null, `Nombre cambiado de "${oldName}" a "${m.name}". Local: ${m.location}`);
             updateUI();
+            logAuditEvent("EDICIÓN DE TERMINAL", m.name, null, `Nombre cambiado de "${oldName}" a "${m.name}". Local: ${m.location}`);
             closeEditModal();
             alert("¡Información guardada con éxito!");
         }
@@ -1265,8 +1309,8 @@
                         m.lastSalesCount = 0;
                     }
                 });
-                logAuditEvent("CIERRE DE CAJA GLOBAL", "Toda la Flota", operador, `Monto total retirado: $${totalGlobalRecaudado.toLocaleString()} CLP`);
                 updateUI();
+                logAuditEvent("CIERRE DE CAJA GLOBAL", "Toda la Flota", operador, `Monto total retirado: $${totalGlobalRecaudado.toLocaleString()} CLP`);
                 alert(`¡Retiro global registrado con éxito por ${operador}!`);
             }
         }
@@ -1308,8 +1352,8 @@
             m.box = 0;
             m.lastSalesCount = 0;
             playAlertAlarmSound(true);
-            logAuditEvent("CIERRE DE CAJA INDIVIDUAL", m.name, operador, `Recaudado: $${dineroRecaudado.toLocaleString()} CLP`);
             updateUI();
+            logAuditEvent("CIERRE DE CAJA INDIVIDUAL", m.name, operador, `Recaudado: $${dineroRecaudado.toLocaleString()} CLP`);
             alert(`✅ Cierre registrado con éxito.`);
         }
 
@@ -1318,8 +1362,8 @@
             machines[index].active = !machines[index].active;
             let statusStr = machines[index].active ? "Activada" : "Pausada";
             playAlertAlarmSound(machines[index].active);
-            logAuditEvent("CAMBIO DE ESTADO", machines[index].name, null, `Máquina ${statusStr}`);
             updateUI();
+            logAuditEvent("CAMBIO DE ESTADO", machines[index].name, null, `Máquina ${statusStr}`);
         }
 
         function deleteMachine(index) {
@@ -1328,8 +1372,8 @@
             if(confirm(`¿Estás seguro de eliminar permanentemente la máquina "${mName}"?`)) {
                 machines.splice(index, 1);
                 playAlertAlarmSound(false);
-                logAuditEvent("ELIMINACIÓN DE TERMINAL", mName, null, "Terminal eliminado");
                 updateUI();
+                logAuditEvent("ELIMINACIÓN DE TERMINAL", mName, null, "Terminal eliminado");
             }
         }
 
@@ -1352,8 +1396,8 @@
                     dailyLogs: {}, withdrawalHistory: [] 
                 });
                 playAlertAlarmSound(true);
-                logAuditEvent("REGISTRO NUEVA MÁQUINA", newMachineName, null, `MAC registrada: ${macInput}`);
                 updateUI();
+                logAuditEvent("REGISTRO NUEVA MÁQUINA", newMachineName, null, `MAC registrada: ${macInput}`);
                 alert("¡Máquina registrada con éxito!");
             }
         }
