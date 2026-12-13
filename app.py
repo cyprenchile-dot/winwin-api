@@ -124,7 +124,11 @@ def receive_esp32_telemetry():
     try:
         data = request.get_json(force=True)
         if data and isinstance(data, dict) and "mac" in data:
-            mac = data.get("mac")
+            mac = str(data.get("mac", "")).strip().upper()
+            if not mac or mac in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "NONE", "NULL"):
+                return jsonify({"error": "Invalid MAC address"}), 400
+
+            incoming_name = str(data.get("name", "")).strip()[:48]
             new_coins = int(data.get("coins", 0))
             wifi_rssi = int(data.get("wifi", -50))
             vendiq_event = data.get("vendiq_event")
@@ -138,7 +142,8 @@ def receive_esp32_telemetry():
                 db = load_data()
                 machine_found = False
                 for m in db.get("machines", []):
-                    if m.get("mac") == mac:
+                    if str(m.get("mac", "")).strip().upper() == mac:
+                        m["mac"] = mac
                         machine_found = True
                         # 1. Actualizar acumulado total de ventas físicas (intacto)
                         current_sales = m.get("sales", 0)
@@ -162,7 +167,7 @@ def receive_esp32_telemetry():
                 if not machine_found:
                     new_m = {
                         "mac": mac,
-                        "name": f"Terminal {mac[-5:]}",
+                        "name": incoming_name if incoming_name else f"Terminal {mac[-5:]}",
                         "location": "Local Terreno",
                         "sales": new_coins * 100,
                         "wifi": wifi_rssi,
@@ -170,7 +175,8 @@ def receive_esp32_telemetry():
                         "active": True,
                         "is_online": True,
                         "last_seen": current_t,
-                        "coinInitial": 3768,
+                        "created_at": current_t,
+                        "coinInitial": 0,
                         "dailyLogs": {today_str: new_coins * 100},
                         "vendiqLogs": [],
                         "withdrawalHistory": []
@@ -197,15 +203,32 @@ def sync_fleet():
                     db = load_data()
                     incoming_machines = data.get("machines", [])
                     if len(incoming_machines) > 0:
+                        now_sync = time.time()
+                        existing_by_mac = {
+                            str(ex.get("mac", "")).strip().upper(): ex
+                            for ex in db.get("machines", [])
+                            if ex.get("mac")
+                        }
+                        incoming_macs = set()
                         for incoming in incoming_machines:
-                            for existing in db.get("machines", []):
-                                if existing.get("mac") == incoming.get("mac"):
-                                    # Preservar last_seen del servidor
-                                    if "last_seen" in existing:
-                                        incoming["last_seen"] = existing["last_seen"]
-                                    # Preservar vendiqLogs del servidor (evita pérdida por pestañas antiguas o carreras)
-                                    if "vendiqLogs" in existing and isinstance(existing["vendiqLogs"], list):
-                                        incoming["vendiqLogs"] = existing["vendiqLogs"]
+                            inc_mac = str(incoming.get("mac", "")).strip().upper()
+                            if inc_mac:
+                                incoming["mac"] = inc_mac
+                                incoming_macs.add(inc_mac)
+                            existing = existing_by_mac.get(inc_mac)
+                            if existing:
+                                # Preservar last_seen, created_at y vendiqLogs del servidor
+                                if "last_seen" in existing:
+                                    incoming["last_seen"] = existing["last_seen"]
+                                if "created_at" in existing:
+                                    incoming["created_at"] = existing["created_at"]
+                                if "vendiqLogs" in existing and isinstance(existing["vendiqLogs"], list):
+                                    incoming["vendiqLogs"] = existing["vendiqLogs"]
+
+                        # Proteger placas nuevas auto-registradas en los últimos 30 s contra sobreescritura de pestañas abiertas
+                        for ex_mac, ex_obj in existing_by_mac.items():
+                            if ex_mac not in incoming_macs and (now_sync - ex_obj.get("created_at", 0)) < 30:
+                                incoming_machines.append(ex_obj)
 
                         # 🇨🇭 Aceptamos directamente los datos limpios de la web (permitiendo reseteos a $0)
                         db["machines"] = incoming_machines
