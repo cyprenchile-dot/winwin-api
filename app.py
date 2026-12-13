@@ -1,8 +1,9 @@
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response
 from flask_cors import CORS
 import json
 import os
 import time
+import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,7 +11,12 @@ app = Flask(__name__)
 CORS(app)
 
 DATABASE_FILE = '/var/data/fleet_database.json'
+BACKUP_DIR = '/var/data/backups'
+MAX_BACKUP_DAYS = 30
 MAX_VENDIQ_LOGS_PER_MACHINE = 200
+
+# Lock de concurrencia: evita carreras si varios ESP32 y la web escriben al mismo tiempo
+DB_LOCK = threading.Lock()
 
 DEFAULT_DATABASE = {
     "dailyLedger": [],
@@ -19,10 +25,17 @@ DEFAULT_DATABASE = {
 }
 
 
+def get_chile_now():
+    try:
+        return datetime.now(ZoneInfo("America/Santiago"))
+    except Exception:
+        return datetime.now()
+
+
 def load_data():
     if os.path.exists(DATABASE_FILE):
         try:
-            with open(DATABASE_FILE, 'r') as f:
+            with open(DATABASE_FILE, 'r', encoding='utf-8') as f:
                 data = json.load(f)
                 if isinstance(data, dict):
                     return data
@@ -34,13 +47,40 @@ def load_data():
     return DEFAULT_DATABASE
 
 
+def maybe_create_daily_backup(data, today_str):
+    """Crea un respaldo diario automático en /var/data/backups/ y conserva los últimos 30 días."""
+    try:
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        backup_path = os.path.join(BACKUP_DIR, f"fleet_database_{today_str}.json")
+        if not os.path.exists(backup_path):
+            tmp_bak = f"{backup_path}.tmp"
+            with open(tmp_bak, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=4)
+            os.replace(tmp_bak, backup_path)
+
+            # Rotación automática: mantener solo los últimos MAX_BACKUP_DAYS archivos
+            files = sorted(
+                f for f in os.listdir(BACKUP_DIR)
+                if f.startswith("fleet_database_") and f.endswith(".json")
+            )
+            while len(files) > MAX_BACKUP_DAYS:
+                oldest = files.pop(0)
+                try:
+                    os.remove(os.path.join(BACKUP_DIR, oldest))
+                except OSError:
+                    pass
+    except Exception as e:
+        print(f"⚠️ Error creando respaldo diario: {e}")
+
+
 def save_data(data):
     try:
         os.makedirs(os.path.dirname(DATABASE_FILE), exist_ok=True)
         tmp_file = f"{DATABASE_FILE}.tmp"
-        with open(tmp_file, 'w') as f:
+        with open(tmp_file, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=4)
         os.replace(tmp_file, DATABASE_FILE)
+        maybe_create_daily_backup(data, get_chile_now().strftime('%Y-%m-%d'))
     except Exception as e:
         print(f"⚠️ Error crítico guardando en disco persistente: {e}")
 
@@ -84,65 +124,63 @@ def receive_esp32_telemetry():
     try:
         data = request.get_json(force=True)
         if data and isinstance(data, dict) and "mac" in data:
-            db = load_data()
             mac = data.get("mac")
             new_coins = int(data.get("coins", 0))
             wifi_rssi = int(data.get("wifi", -50))
             vendiq_event = data.get("vendiq_event")
             current_t = time.time()
 
-            # Obtener la fecha y hora local exacta de Chile
-            try:
-                now_chile = datetime.now(ZoneInfo("America/Santiago"))
-            except Exception:
-                now_chile = datetime.now()
+            now_chile = get_chile_now()
             today_str = now_chile.strftime('%Y-%m-%d')
             now_time_str = now_chile.strftime('%H:%M:%S')
 
-            machine_found = False
-            for m in db.get("machines", []):
-                if m.get("mac") == mac:
-                    machine_found = True
-                    # 1. Actualizar acumulado total de ventas físicas (intacto)
-                    current_sales = m.get("sales", 0)
-                    m["sales"] = current_sales + (new_coins * 100)
+            with DB_LOCK:
+                db = load_data()
+                machine_found = False
+                for m in db.get("machines", []):
+                    if m.get("mac") == mac:
+                        machine_found = True
+                        # 1. Actualizar acumulado total de ventas físicas (intacto)
+                        current_sales = m.get("sales", 0)
+                        m["sales"] = current_sales + (new_coins * 100)
 
-                    # 2. Actualizar estado de red y latido
-                    m["wifi"] = wifi_rssi
-                    m["last_seen"] = current_t
-                    m["is_online"] = True
+                        # 2. Actualizar estado de red y latido
+                        m["wifi"] = wifi_rssi
+                        m["last_seen"] = current_t
+                        m["is_online"] = True
 
-                    # 3. Sumar estrictamente al registro del día actual (intacto)
-                    if "dailyLogs" not in m or not isinstance(m["dailyLogs"], dict):
-                        m["dailyLogs"] = {}
-                    current_day_sales = m["dailyLogs"].get(today_str, 0)
-                    m["dailyLogs"][today_str] = current_day_sales + (new_coins * 100)
+                        # 3. Sumar estrictamente al registro del día actual (intacto)
+                        if "dailyLogs" not in m or not isinstance(m["dailyLogs"], dict):
+                            m["dailyLogs"] = {}
+                        current_day_sales = m["dailyLogs"].get(today_str, 0)
+                        m["dailyLogs"][today_str] = current_day_sales + (new_coins * 100)
 
-                    # 4. Registrar evento VendiQ QR por separado (sin tocar contaduría física)
+                        # 4. Registrar evento VendiQ QR por separado (sin tocar contaduría física)
+                        if vendiq_event:
+                            register_vendiq_event(m, vendiq_event, today_str, now_time_str)
+
+                if not machine_found:
+                    new_m = {
+                        "mac": mac,
+                        "name": f"Terminal {mac[-5:]}",
+                        "location": "Local Terreno",
+                        "sales": new_coins * 100,
+                        "wifi": wifi_rssi,
+                        "prizes": 0,
+                        "active": True,
+                        "is_online": True,
+                        "last_seen": current_t,
+                        "coinInitial": 3768,
+                        "dailyLogs": {today_str: new_coins * 100},
+                        "vendiqLogs": [],
+                        "withdrawalHistory": []
+                    }
                     if vendiq_event:
-                        register_vendiq_event(m, vendiq_event, today_str, now_time_str)
+                        register_vendiq_event(new_m, vendiq_event, today_str, now_time_str)
+                    db["machines"].append(new_m)
 
-            if not machine_found:
-                new_m = {
-                    "mac": mac,
-                    "name": f"Terminal {mac[-5:]}",
-                    "location": "Local Terreno",
-                    "sales": new_coins * 100,
-                    "wifi": wifi_rssi,
-                    "prizes": 0,
-                    "active": True,
-                    "is_online": True,
-                    "last_seen": current_t,
-                    "coinInitial": 3768,
-                    "dailyLogs": {today_str: new_coins * 100},
-                    "vendiqLogs": [],
-                    "withdrawalHistory": []
-                }
-                if vendiq_event:
-                    register_vendiq_event(new_m, vendiq_event, today_str, now_time_str)
-                db["machines"].append(new_m)
+                save_data(db)
 
-            save_data(db)
             return jsonify({"status": "success", "message": "Telemetry received"}), 200
         return jsonify({"error": "Invalid payload"}), 400
     except Exception as e:
@@ -155,34 +193,36 @@ def sync_fleet():
         try:
             data = request.get_json(force=True)
             if data and isinstance(data, dict):
-                db = load_data()
-                incoming_machines = data.get("machines", [])
-                if len(incoming_machines) > 0:
-                    for incoming in incoming_machines:
-                        for existing in db.get("machines", []):
-                            if existing.get("mac") == incoming.get("mac"):
-                                # Preservar last_seen del servidor
-                                if "last_seen" in existing:
-                                    incoming["last_seen"] = existing["last_seen"]
-                                # Preservar vendiqLogs del servidor (evita pérdida por pestañas antiguas o carreras)
-                                if "vendiqLogs" in existing and isinstance(existing["vendiqLogs"], list):
-                                    incoming["vendiqLogs"] = existing["vendiqLogs"]
+                with DB_LOCK:
+                    db = load_data()
+                    incoming_machines = data.get("machines", [])
+                    if len(incoming_machines) > 0:
+                        for incoming in incoming_machines:
+                            for existing in db.get("machines", []):
+                                if existing.get("mac") == incoming.get("mac"):
+                                    # Preservar last_seen del servidor
+                                    if "last_seen" in existing:
+                                        incoming["last_seen"] = existing["last_seen"]
+                                    # Preservar vendiqLogs del servidor (evita pérdida por pestañas antiguas o carreras)
+                                    if "vendiqLogs" in existing and isinstance(existing["vendiqLogs"], list):
+                                        incoming["vendiqLogs"] = existing["vendiqLogs"]
 
-                    # 🇨🇭 Aceptamos directamente los datos limpios de la web (permitiendo reseteos a $0)
-                    db["machines"] = incoming_machines
+                        # 🇨🇭 Aceptamos directamente los datos limpios de la web (permitiendo reseteos a $0)
+                        db["machines"] = incoming_machines
 
-                if "dailyLedger" in data and len(data["dailyLedger"]) > 0:
-                    db["dailyLedger"] = data["dailyLedger"]
-                if "auditLogs" in data and len(data["auditLogs"]) > 0:
-                    db["auditLogs"] = data["auditLogs"]
+                    if "dailyLedger" in data and len(data["dailyLedger"]) > 0:
+                        db["dailyLedger"] = data["dailyLedger"]
+                    if "auditLogs" in data and len(data["auditLogs"]) > 0:
+                        db["auditLogs"] = data["auditLogs"]
 
-                save_data(db)
+                    save_data(db)
                 return jsonify({"status": "success"}), 200
         except Exception as e:
             return jsonify({"error": str(e)}), 400
         return jsonify({"error": "Invalid payload"}), 400
     else:
-        db = load_data()
+        with DB_LOCK:
+            db = load_data()
         current_time = time.time()
         for m in db.get("machines", []):
             last_seen = m.get("last_seen", 0)
@@ -194,6 +234,22 @@ def sync_fleet():
             if "vendiqLogs" not in m or not isinstance(m["vendiqLogs"], list):
                 m["vendiqLogs"] = []
         return jsonify(db), 200
+
+
+@app.route('/api/backup', methods=['GET'])
+def download_backup():
+    """Descarga un respaldo JSON completo e instantáneo de la contaduría de la flota."""
+    with DB_LOCK:
+        db = load_data()
+    ts = get_chile_now().strftime('%Y-%m-%d_%H%M%S')
+    payload = json.dumps(db, indent=4, ensure_ascii=False)
+    return Response(
+        payload,
+        mimetype='application/json',
+        headers={
+            'Content-Disposition': f'attachment; filename="winwin_respaldo_{ts}.json"'
+        }
+    )
 
 
 @app.route('/api/status', methods=['GET'])
