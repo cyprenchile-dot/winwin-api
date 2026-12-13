@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Inversiones WinWin SpA - Telemetría Pro + VendiQ</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -164,6 +164,256 @@
     
         .uf-refresh-btn { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 4px; padding: 1px 6px; font-size: 0.65rem; cursor: pointer; font-weight: bold; }
         .uf-refresh-btn:hover { background: rgba(251, 191, 36, 0.28); }
+        .machine-box.vendiq-pulse-active { border-color: #22d3ee !important; box-shadow: 0 0 22px rgba(34, 211, 238, 0.55) !important; background: linear-gradient(145deg, #101728, #082f49); }
+        .uf-daily-pill { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 4px 10px; border-radius: 7px; background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.5); color: #fde047; font-size: 0.92rem; font-weight: 800; letter-spacing: 0.3px; }
+        .uf-box-pill { display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.4); color: #93c5fd; font-size: 0.82rem; font-weight: 800; }
+        .uf-summary-rows { display: flex; flex-direction: column; gap: 3px; margin-top: 5px; font-size: 0.72rem; color: #e2e8f0; font-weight: 600; }
+        .uf-summary-rows b { color: #fde047; }
+
+        html, body { overflow-x: hidden; -webkit-tap-highlight-color: transparent; }
+
+        /* === AUTOPILOT DE FLOTA (CENTINELA 6H + RUTA INTELIGENTE) === */
+        .autopilot-panel {
+            background: linear-gradient(145deg, #0d1527, #111c33);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 15px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+        }
+        .autopilot-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.07);
+        }
+        .autopilot-title {
+            font-size: 0.9rem;
+            font-weight: 800;
+            color: #e0f2fe;
+            letter-spacing: 0.4px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .autopilot-badge {
+            font-size: 0.65rem;
+            font-weight: 800;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.16);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+        }
+        .autopilot-badge.warn {
+            background: rgba(245, 158, 11, 0.18);
+            color: #fbbf24;
+            border-color: rgba(245, 158, 11, 0.5);
+        }
+        .autopilot-badge.crit {
+            background: rgba(239, 68, 68, 0.2);
+            color: #f87171;
+            border-color: rgba(239, 68, 68, 0.5);
+        }
+        .autopilot-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+        @media(min-width: 860px) {
+            .autopilot-grid { grid-template-columns: 1.25fr 1fr; }
+        }
+        .autopilot-subcard {
+            background: rgba(2, 6, 23, 0.55);
+            border: 1px solid #1e293b;
+            border-radius: 10px;
+            padding: 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .autopilot-subcard h3 {
+            font-size: 0.72rem;
+            color: #93c5fd;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            margin: 0;
+        }
+        .sentinel-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-height: 155px;
+            overflow-y: auto;
+        }
+        .sentinel-ok {
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: #6ee7b7;
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-align: center;
+        }
+        .sentinel-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            font-size: 0.74rem;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+        .sentinel-item.warn {
+            background: rgba(245, 158, 11, 0.13);
+            border: 1px solid rgba(245, 158, 11, 0.45);
+            color: #fde68a;
+        }
+        .sentinel-item.crit {
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            color: #fecaca;
+        }
+        .sentinel-item:hover { filter: brightness(1.12); }
+        .sentinel-item strong { color: #fff; display: block; font-size: 0.78rem; }
+        .sentinel-item small { opacity: 0.92; display: block; margin-top: 2px; line-height: 1.25; }
+
+        .route-controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .route-input-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.74rem;
+            color: #cbd5e1;
+            font-weight: 600;
+        }
+        .route-input-wrap input {
+            width: 66px;
+            background: #070a14;
+            border: 1px solid #334155;
+            color: #fde047;
+            font-weight: 800;
+            font-size: 0.85rem;
+            padding: 6px 8px;
+            border-radius: 6px;
+            text-align: center;
+            outline: none;
+        }
+        .route-summary {
+            font-size: 0.78rem;
+            color: #e2e8f0;
+            line-height: 1.35;
+            background: rgba(59, 130, 246, 0.08);
+            border: 1px solid rgba(59, 130, 246, 0.28);
+            border-radius: 8px;
+            padding: 8px 10px;
+        }
+        .route-summary b { color: #fde047; }
+        .btn-route-maps {
+            background: linear-gradient(135deg, #0284c7, #2563eb);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 0.82rem;
+            font-weight: 800;
+            cursor: pointer;
+            width: 100%;
+            min-height: 40px;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+            transition: 0.2s;
+        }
+        .btn-route-maps:hover { filter: brightness(1.08); }
+
+        /* === OPTIMIZACIÓN MOBILE-FIRST PARA CELULARES (360px - 767px) === */
+        @media (max-width: 767px) {
+            body { padding: 8px; }
+            header { padding: 12px; gap: 8px; margin-bottom: 12px; }
+            .logo-area h1 { font-size: 0.96rem; line-height: 1.2; }
+            .logo-area span { font-size: 0.62rem; letter-spacing: 0.6px; }
+            .status-badge { font-size: 0.68rem; padding: 3px 9px; }
+
+            .header-actions {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                gap: 6px;
+                width: 100%;
+                margin-top: 4px !important;
+            }
+            .header-actions .btn {
+                min-height: 38px;
+                padding: 7px 6px;
+                font-size: 0.72rem;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                line-height: 1.15;
+                flex: unset !important;
+            }
+            #btn-vaciar-global { grid-column: 1 / -1; }
+
+            .metrics-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+            .card { padding: 11px; }
+            .card.card-wide-mobile { grid-column: 1 / -1; }
+            .card h3 { font-size: 0.56rem; }
+            .card .value { font-size: 1.05rem; word-break: break-word; }
+            .uf-daily-pill { font-size: 0.88rem; padding: 5px 8px; width: 100%; justify-content: center; }
+            .uf-box-pill { font-size: 0.76rem; padding: 3px 7px; }
+            .uf-summary-rows { font-size: 0.74rem; }
+
+            .autopilot-panel { padding: 11px; margin-bottom: 12px; }
+            .autopilot-title { font-size: 0.84rem; }
+            .section-header h2 { font-size: 0.84rem; }
+            .search-input { min-height: 40px; font-size: 0.88rem; }
+
+            .machine-box { padding: 11px; }
+            .machine-title { font-size: 0.88rem; }
+            .machine-stats-grid { gap: 6px; }
+            .stat-box { padding: 7px; }
+            .stat-box b { font-size: 0.88rem; }
+            .counter-digit { width: 16px; height: 22px; font-size: 0.85rem; }
+            .vendiq-log-list { font-size: 0.68rem; }
+            .machine-footer-actions {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 6px;
+            }
+            .machine-footer-actions .btn-sm {
+                min-height: 36px;
+                padding: 6px 4px;
+                font-size: 0.68rem;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                flex: unset;
+            }
+
+            .fleet-map-card, .audit-card { padding: 12px; }
+            #dashboard-map { height: 240px; }
+            .analytics-card { height: 240px; padding: 12px; }
+            .audit-table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            .audit-table { min-width: 520px; }
+
+            .modal-overlay { padding: 10px; align-items: flex-start; overflow-y: auto; }
+            .edit-box { max-height: 90vh; overflow-y: auto; padding: 14px; margin: auto 0; }
+            .edit-actions { flex-direction: column; }
+            .edit-actions .btn { min-height: 40px; }
+            .letter-page { padding: 14px; font-size: 0.75rem; }
+            .letter-table { display: block; overflow-x: auto; }
+        }
     </style>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -195,13 +445,17 @@
         <div class="card" style="border-left: 3px solid var(--accent-yellow);">
             <h3>Venta Total Día (Efectivo)</h3>
             <div class="value" id="daily-sales">$0 CLP</div>
-            <div class="subtext" id="daily-sales-uf" style="color: #fbbf24;">≈ 0,00 UF hoy · 00:00 hrs (Chile)</div>
+            <div class="uf-daily-pill" id="daily-sales-uf">0,00 UF HOY</div>
+            <div class="subtext" style="color:#94a3b8;">Automático 00:00 hrs (Chile)</div>
         </div>
-        <div class="card" style="border-left: 3px solid #f59e0b; background: linear-gradient(145deg, #101728, #1c1917);">
-            <h3>Recaudado en UF (Día / Mes)</h3>
-            <div class="value" id="uf-month-total" style="color: #fbbf24;">0,00 UF</div>
-            <div class="subtext" id="uf-day-breakdown" style="color: #e2e8f0;">Hoy: 0,00 UF · Mes: $0 CLP</div>
-            <div class="subtext" id="uf-rate-meta" style="color: #94a3b8; display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:4px;">
+        <div class="card card-wide-mobile" style="border-left: 3px solid #f59e0b; background: linear-gradient(145deg, #101728, #1c1917);">
+            <h3>Resumen en UF (Mercado Chile)</h3>
+            <div class="value" id="uf-box-headline" style="color: #fde047; font-size: 1.32rem;">0,00 UF</div>
+            <div class="uf-summary-rows">
+                <div id="uf-box-label">Caja Física (exacta): <b>0,00 UF</b></div>
+                <div id="uf-month-breakdown">Mes actual (Efectivo): <b>0,00 UF</b> ($0)</div>
+            </div>
+            <div class="subtext" id="uf-rate-meta" style="color: #94a3b8; display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px;">
                 <span id="uf-rate-text">UF: $41.534 (Mercado)</span>
                 <button type="button" class="uf-refresh-btn" onclick="fetchLiveUF(true)" title="Actualizar valor UF actual">↻</button>
             </div>
@@ -209,12 +463,12 @@
         <div class="card" style="border-left: 3px solid var(--accent-cyan);">
             <h3>Venta VendiQ Hoy (QR)</h3>
             <div class="value" id="vendiq-daily-total" style="color: #22d3ee;">$0 CLP</div>
-            <div class="subtext" id="vendiq-daily-games" style="color: #22d3ee;">0 juegos QR · ≈ 0,00 UF</div>
+            <div class="subtext" id="vendiq-daily-games" style="color: #22d3ee; font-size:0.74rem;">0 juegos QR · 0,00 UF</div>
         </div>
         <div class="card" style="border-left: 3px solid var(--accent-blue);">
             <h3>Caja Global (Físico)</h3>
             <div class="value" id="box-total">$0 CLP</div>
-            <div class="subtext">Solo efectivo (intacto)</div>
+            <div class="uf-box-pill" id="box-total-uf">0,00 UF en caja</div>
         </div>
         <div class="card" id="avg-performance-card" style="border-left: 3px solid var(--accent-green);">
             <h3>Venta Promedio / Máquina</h3>
@@ -237,6 +491,34 @@
             <div class="subtext">Registro Manual (Físico)</div>
         </div>
     </div>
+
+    <section class="autopilot-panel" id="autopilot-panel">
+        <div class="autopilot-header">
+            <div class="autopilot-title">⚡ AUTOPILOT DE FLOTA WINWIN</div>
+            <span class="autopilot-badge" id="autopilot-status-badge">✅ Flota Saludable</span>
+        </div>
+        <div class="autopilot-grid">
+            <div class="autopilot-subcard">
+                <h3>🛡️ Centinela de Fallas Silenciosas (Ventana 6 h)</h3>
+                <div class="sentinel-list" id="autopilot-alerts-list">
+                    <div class="sentinel-ok">✅ Analizando salud de la flota...</div>
+                </div>
+            </div>
+            <div class="autopilot-subcard gerencia-only" id="autopilot-route-card">
+                <h3>🗺️ Ruta Inteligente de Recaudación</h3>
+                <div class="route-controls">
+                    <label class="route-input-wrap" for="route-uf-threshold">
+                        Retirar desde:
+                        <input type="number" id="route-uf-threshold" value="3" min="0.5" max="100" step="0.5" onchange="onRouteThresholdChange()">
+                        <span>UF</span>
+                    </label>
+                    <span id="route-min-clp" style="font-size:0.72rem; color:#94a3b8; font-weight:600;">($124.602 CLP)</span>
+                </div>
+                <div class="route-summary" id="route-summary-text">Calculando máquinas listas para retiro...</div>
+                <button type="button" class="btn-route-maps" onclick="openSmartCollectionRoute()">🗺️ Abrir Ruta en Google Maps</button>
+            </div>
+        </div>
+    </section>
 
     <div class="machines-section">
         <div class="section-header">
@@ -423,6 +705,7 @@
         let dailyLedger = [];
         let auditLogs = [];
         let previousSalesState = {};
+        let previousVendiqTopRef = {};
         let previousOnlineState = {};
         let fleetMap = null;
         let fleetMarkers = [];
@@ -476,6 +759,41 @@
                     osc.stop(now + duration);
                 });
             } catch(e) {}
+        }
+
+                // Sonido digital distintivo para ventas VendiQ QR (acorde cristalino ascendente tipo pago contactless)
+        function playVendiqPaymentSound() {
+            if (!soundEnabled) return;
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                const audioCtx = new AudioContext();
+                if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+                const now = audioCtx.currentTime;
+                const notes = [659.25, 830.61, 987.77, 1318.51]; // E5 -> G#5 -> B5 -> E6
+                notes.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    const t0 = now + (idx * 0.075);
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, t0);
+                    gain.gain.setValueAtTime(0.001, t0);
+                    gain.gain.linearRampToValueAtTime(0.28, t0 + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(t0);
+                    osc.stop(t0 + 0.34);
+                });
+            } catch(e) {}
+        }
+
+        function triggerVendiqPulse(mac) {
+            const safeId = 'card-' + mac.replace(/:/g, '-');
+            const el = document.getElementById(safeId);
+            if (el) {
+                el.classList.add('vendiq-pulse-active');
+                setTimeout(() => el.classList.remove('vendiq-pulse-active'), 2800);
+            }
         }
 
         function playAlertAlarmSound(isOnline) {
@@ -859,6 +1177,7 @@
                     let coinsCount = Math.floor(salesDiff / 100);
                     for (let i = 0; i < coinsCount; i++) setTimeout(() => playCoinDropSound(), i * 200);
                     triggerGreenPulse(m.mac);
+                    markCashActivity(m.mac);
                 }
                 previousSalesState[m.mac] = currentSales;
 
@@ -873,10 +1192,24 @@
                 if (m.dailyLogs[todayStr] === undefined || isNaN(m.dailyLogs[todayStr])) m.dailyLogs[todayStr] = 0;
                 totalDaily += m.dailyLogs[todayStr];
 
-                // Contabilidad independiente VendiQ QR
+                // Contabilidad independiente VendiQ QR + sonido digital distinto al efectivo
                 let vq = getVendiqStats(m, todayStr);
                 totalVendiqToday += vq.todayAmount;
                 totalVendiqGamesToday += vq.todayGames;
+
+                const latestQr = (Array.isArray(m.vendiqLogs) && m.vendiqLogs.length > 0) ? m.vendiqLogs[0] : null;
+                const latestQrKey = latestQr ? `${latestQr.ref || ''}_${latestQr.date || ''}_${latestQr.time || ''}_${latestQr.status || ''}` : '';
+                if (previousVendiqTopRef[m.mac] === undefined) {
+                    previousVendiqTopRef[m.mac] = latestQrKey;
+                } else if (latestQrKey && latestQrKey !== previousVendiqTopRef[m.mac]) {
+                    previousVendiqTopRef[m.mac] = latestQrKey;
+                    if (latestQr.status === 'OK') {
+                        playVendiqPaymentSound();
+                        triggerVendiqPulse(m.mac);
+                    } else {
+                        playAlertAlarmSound(false);
+                    }
+                }
 
                 if (m.is_online !== false) onlineCount++;
                 totalPrizes += (m.prizes || 0);
@@ -902,13 +1235,15 @@
             const qrMonthNote = monthly.monthVendiq > 0 ? ` (+ ${formatUF(monthly.monthVendiq)} QR)` : '';
 
             document.getElementById('daily-sales').innerText = `$${totalDaily.toLocaleString()} CLP`;
-            document.getElementById('daily-sales-uf').innerText = `≈ ${formatUF(totalDaily)} hoy · 00:00 hrs (Chile)`;
-            document.getElementById('uf-month-total').innerText = `${formatUF(monthly.monthCash)} mes`;
-            document.getElementById('uf-day-breakdown').innerText = `Hoy: ${formatUF(totalDaily)} · ${monthLabel}: $${monthly.monthCash.toLocaleString()} CLP${qrMonthNote}`;
+            document.getElementById('daily-sales-uf').innerText = `${formatUF(totalDaily)} HOY`;
+            document.getElementById('uf-box-headline').innerText = `${formatUF(totalBox)} en Caja`;
+            document.getElementById('uf-box-label').innerHTML = `Caja Física (exacta): <b>${formatUF(totalBox)}</b> ($${totalBox.toLocaleString()})`;
+            document.getElementById('uf-month-breakdown').innerHTML = `Mes ${monthLabel}: <b>${formatUF(monthly.monthCash)}</b> ($${monthly.monthCash.toLocaleString()})${qrMonthNote}`;
             updateUFMetaLabel();
             document.getElementById('vendiq-daily-total').innerText = `$${totalVendiqToday.toLocaleString()} CLP`;
-            document.getElementById('vendiq-daily-games').innerText = `${totalVendiqGamesToday} juegos QR · ≈ ${formatUF(totalVendiqToday)}`;
+            document.getElementById('vendiq-daily-games').innerText = `${totalVendiqGamesToday} juegos QR · ${formatUF(totalVendiqToday)}`;
             document.getElementById('box-total').innerText = `$${totalBox.toLocaleString()} CLP`;
+            document.getElementById('box-total-uf').innerText = `${formatUF(totalBox)} en caja`;
             document.getElementById('total-prizes').innerText = `${totalPrizes} un.`;
             document.getElementById('active-terminals').innerText = onlineCount;
             document.getElementById('cash-velocity').innerText = `$${cashVelocity.toLocaleString()} / hr`;
@@ -920,6 +1255,7 @@
             document.getElementById('avg-performance-card').style.borderLeft = `3px solid ${avgColor}`;
 
             renderMachineBoxes(machines);
+            updateAutopilotPanel(todayStr);
             renderLedger();
             renderAuditLog();
             updateFleetMapMarkers(machines);
@@ -1408,6 +1744,220 @@
 
         function closeReport() { document.getElementById('print-modal').style.display = 'none'; }
 
+        // =========================================================================
+        // ⚡ AUTOPILOT DE FLOTA: CENTINELA DE FALLAS (6 HORAS) + RUTA GOOGLE MAPS
+        // =========================================================================
+        const JAM_ALERT_HOURS = 6;
+        const JAM_ALERT_MS = JAM_ALERT_HOURS * 60 * 60 * 1000;
+        const LAST_CASH_STORAGE_KEY = 'winwin_last_cash_ts_v1';
+        const ROUTE_UF_STORAGE_KEY = 'winwin_route_uf_min_v1';
+        let lastCashActivityMs = {};
+
+        function loadAutopilotState() {
+            try {
+                const raw = localStorage.getItem(LAST_CASH_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && typeof parsed === 'object') lastCashActivityMs = parsed;
+                }
+            } catch (e) {}
+            try {
+                const savedUf = parseFloat(localStorage.getItem(ROUTE_UF_STORAGE_KEY));
+                const inp = document.getElementById('route-uf-threshold');
+                if (inp && !isNaN(savedUf) && savedUf > 0) inp.value = savedUf;
+            } catch (e) {}
+        }
+
+        function markCashActivity(mac) {
+            if (!mac) return;
+            lastCashActivityMs[mac] = Date.now();
+            try { localStorage.setItem(LAST_CASH_STORAGE_KEY, JSON.stringify(lastCashActivityMs)); } catch (e) {}
+        }
+
+        function getChileHour() {
+            const parts = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'America/Santiago', hour: '2-digit', hour12: false
+            }).formatToParts(new Date());
+            const h = parseInt((parts.find(p => p.type === 'hour') || {}).value || '12', 10);
+            return isNaN(h) ? new Date().getHours() : h;
+        }
+
+        function getMachineBoxCLP(m) {
+            const cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
+            const telemetryPulses = Math.floor((m.sales || 0) / 100);
+            const cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
+            return Math.max(0, cFinal - cInit) * 100;
+        }
+
+        function getRouteMinUF() {
+            const inp = document.getElementById('route-uf-threshold');
+            const val = inp ? parseFloat(inp.value) : 3;
+            return (!isNaN(val) && val > 0) ? val : 3;
+        }
+
+        function onRouteThresholdChange() {
+            const minUF = getRouteMinUF();
+            try { localStorage.setItem(ROUTE_UF_STORAGE_KEY, String(minUF)); } catch (e) {}
+            updateAutopilotPanel(getChileDateStr());
+        }
+
+        function updateAutopilotPanel(todayStr) {
+            const listEl = document.getElementById('autopilot-alerts-list');
+            const badgeEl = document.getElementById('autopilot-status-badge');
+            if (!listEl || !badgeEl) return;
+
+            const nowMs = Date.now();
+            const chileHour = getChileHour();
+            const alerts = [];
+
+            machines.forEach((m, idx) => {
+                const isOnline = m.is_online !== false;
+                const isActive = m.active !== false;
+                const todayCash = (m.dailyLogs && m.dailyLogs[todayStr]) ? m.dailyLogs[todayStr] : 0;
+                const vq = getVendiqStats(m, todayStr);
+
+                // Inicializar timestamp en primera carga si ya hubo efectivo hoy (evita falsos positivos)
+                if (todayCash > 0 && !lastCashActivityMs[m.mac]) {
+                    markCashActivity(m.mac);
+                }
+
+                // 1. Alerta Offline
+                if (isActive && !isOnline) {
+                    alerts.push({
+                        level: 'crit',
+                        index: idx,
+                        name: m.name,
+                        loc: m.location || 'Sin local',
+                        msg: '📡 Desconectada (revisar Wi-Fi o energía)'
+                    });
+                }
+
+                // 2. Alerta PC817 / Cable COIN (2 reembolsos seguidos)
+                if (Array.isArray(m.vendiqLogs) && m.vendiqLogs.length >= 2) {
+                    if (m.vendiqLogs[0].status === 'REEMBOLSO' && m.vendiqLogs[1].status === 'REEMBOLSO') {
+                        alerts.push({
+                            level: 'crit',
+                            index: idx,
+                            name: m.name,
+                            loc: m.location || 'Sin local',
+                            msg: '🔧 Revisar PC817 / cable COIN (2 reembolsos seguidos)'
+                        });
+                    }
+                }
+
+                // 3. Alerta Posible Atasco Monedero / BV30 (ventana de 6 horas sin efectivo con QR activo)
+                if (isActive && isOnline && vq.todayGames > 0) {
+                    const lastTs = lastCashActivityMs[m.mac] || 0;
+                    const silentByTimer = lastTs > 0 && (nowMs - lastTs) >= JAM_ALERT_MS;
+                    const silentAllDay = (todayCash === 0 && chileHour >= 16);
+                    if (silentByTimer || silentAllDay) {
+                        const hrs = lastTs > 0 ? Math.floor((nowMs - lastTs) / 3600000) : Math.max(JAM_ALERT_HOURS, chileHour - 10);
+                        alerts.push({
+                            level: 'warn',
+                            index: idx,
+                            name: m.name,
+                            loc: m.location || 'Sin local',
+                            msg: `⚠️ Posible atasco Monedero / BV30 (+${hrs} h sin efectivo · ${vq.todayGames} venta${vq.todayGames > 1 ? 's' : ''} QR hoy)`
+                        });
+                    }
+                }
+            });
+
+            if (alerts.length === 0) {
+                badgeEl.className = 'autopilot-badge';
+                badgeEl.innerText = '✅ Flota Saludable';
+                listEl.innerHTML = `<div class="sentinel-ok">✅ Flota saludable · Sin fallas silenciosas (ventana ${JAM_ALERT_HOURS} h)</div>`;
+            } else {
+                const hasCrit = alerts.some(a => a.level === 'crit');
+                badgeEl.className = `autopilot-badge ${hasCrit ? 'crit' : 'warn'}`;
+                badgeEl.innerText = `${hasCrit ? '🚨' : '⚠️'} ${alerts.length} Alerta${alerts.length > 1 ? 's' : ''}`;
+                listEl.innerHTML = alerts.map(a => `
+                    <div class="sentinel-item ${a.level}" onclick="openDetailModal(${a.index})">
+                        <div>
+                            <strong>${a.name} <span style="font-weight:500; opacity:0.75;">(${a.loc})</span></strong>
+                            <small>${a.msg}</small>
+                        </div>
+                        <span style="font-size:0.7rem; opacity:0.85;">Ver ➔</span>
+                    </div>
+                `).join('');
+            }
+
+            // Actualizar resumen de Ruta Inteligente de Recaudación
+            const minUF = getRouteMinUF();
+            const minCLP = Math.round(minUF * currentUFValue);
+            const minClpEl = document.getElementById('route-min-clp');
+            if (minClpEl) minClpEl.innerText = `(≈ $${minCLP.toLocaleString()} CLP)`;
+
+            const candidates = machines
+                .map(m => ({ m, box: getMachineBoxCLP(m) }))
+                .filter(item => item.box >= minCLP)
+                .sort((a, b) => b.box - a.box);
+
+            const summaryEl = document.getElementById('route-summary-text');
+            if (summaryEl) {
+                if (candidates.length === 0) {
+                    summaryEl.innerHTML = `Ninguna máquina supera aún <b>${minUF.toLocaleString('es-CL')} UF</b> en caja física.`;
+                } else {
+                    const sumBox = candidates.reduce((acc, it) => acc + it.box, 0);
+                    const topNames = candidates.slice(0, 3).map(it => `${it.m.name} (${formatUF(it.box)})`).join(' · ');
+                    const moreTxt = candidates.length > 3 ? ` +${candidates.length - 3} más` : '';
+                    summaryEl.innerHTML = `<b>${candidates.length} máquina${candidates.length > 1 ? 's' : ''}</b> listas · Total: <b>$${sumBox.toLocaleString()} CLP (${formatUF(sumBox)})</b><br><span style="font-size:0.7rem; color:#94a3b8;">${topNames}${moreTxt}</span>`;
+                }
+            }
+        }
+
+        function haversineKm(lat1, lng1, lat2, lng2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLng = (lng2 - lng1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function openSmartCollectionRoute() {
+            const minUF = getRouteMinUF();
+            const minCLP = Math.round(minUF * currentUFValue);
+            const candidates = machines
+                .map(m => ({ m, box: getMachineBoxCLP(m) }))
+                .filter(item => item.box >= minCLP)
+                .sort((a, b) => b.box - a.box);
+
+            if (candidates.length === 0) {
+                alert(`Aún no hay máquinas con ${minUF} UF o más ($${minCLP.toLocaleString()} CLP) en caja física. Puedes bajar el mínimo en UF para armar la ruta.`);
+                return;
+            }
+
+            const withCoords = candidates.filter(it => typeof it.m.lat === 'number' && typeof it.m.lng === 'number' && !isNaN(it.m.lat) && !isNaN(it.m.lng));
+            if (withCoords.length === 0) {
+                const names = candidates.map(it => `• ${it.m.name} ($${it.box.toLocaleString()})`).join('\n');
+                alert(`Hay ${candidates.length} máquina(s) listas para retiro, pero no tienen pin GPS guardado. Edítalas con ✏️ Editar:\n\n${names}`);
+                return;
+            }
+
+            // Ordenar por vecino más cercano partiendo desde la máquina con mayor caja
+            const remaining = [...withCoords];
+            const ordered = [remaining.shift()];
+            while (remaining.length > 0 && ordered.length < 10) {
+                const last = ordered[ordered.length - 1].m;
+                let bestIdx = 0;
+                let bestDist = Infinity;
+                for (let i = 0; i < remaining.length; i++) {
+                    const d = haversineKm(last.lat, last.lng, remaining[i].m.lat, remaining[i].m.lng);
+                    if (d < bestDist) { bestDist = d; bestIdx = i; }
+                }
+                ordered.push(remaining.splice(bestIdx, 1)[0]);
+            }
+
+            const dest = ordered[ordered.length - 1].m;
+            const waypoints = ordered.slice(0, -1).map(it => `${it.m.lat},${it.m.lng}`);
+            let mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}&travelmode=driving`;
+            if (waypoints.length > 0) {
+                mapsUrl += `&waypoints=${encodeURIComponent(waypoints.join('|'))}`;
+            }
+            window.open(mapsUrl, '_blank');
+        }
+
+        loadAutopilotState();
         loadCachedUF();
         updateUFMetaLabel();
         fetchLiveUF(false);
