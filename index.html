@@ -138,7 +138,7 @@
         .edit-box h2 { font-size: 1rem; margin-bottom: 12px; color: var(--text-main); }
         .edit-group { margin-bottom: 10px; }
         .edit-group label { display: block; font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 4px; }
-        .edit-group input { width: 100%; background: #070a14; border: 1px solid var(--border-color); color: #fff; padding: 8px; border-radius: 6px; font-size: 0.85rem; outline: none; }
+        .edit-group input, .edit-group select { width: 100%; background: #070a14; border: 1px solid var(--border-color); color: #fff; padding: 8px; border-radius: 6px; font-size: 0.85rem; outline: none; }
         #edit-map { width: 100%; height: 220px; border-radius: 8px; margin-top: 8px; border: 1px solid var(--border-color); }
         .edit-actions { display: flex; gap: 8px; margin-top: 15px; }
 
@@ -635,6 +635,21 @@
             <div class="edit-group">
                 <label>Nombre del Local o Referencia:</label>
                 <input type="text" id="edit-location" placeholder="Ej: Mall Plaza / Local 102">
+            </div>
+            <div class="gerencia-only" style="background: rgba(6, 182, 212, 0.08); border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 8px; padding: 10px; margin-bottom: 10px;">
+                <div class="edit-group" style="margin-bottom: 8px;">
+                    <label style="color: #22d3ee;">🔗 Enlazar a placa VendiQ nueva detectada (opcional):</label>
+                    <select id="edit-link-plate" onchange="onSelectLinkPlate()">
+                        <option value="">-- Mantener placa actual o escribir MAC abajo --</option>
+                    </select>
+                </div>
+                <div class="edit-group" style="margin-bottom: 4px;">
+                    <label style="color: #93c5fd;">MAC de la Placa ESP32 / VendiQ:</label>
+                    <input type="text" id="edit-mac" placeholder="Ej: A4:CF:12:4A:9C:10" style="font-family: monospace; text-transform: uppercase;">
+                </div>
+                <div style="font-size: 0.68rem; color: #94a3b8; line-height: 1.3;">
+                    Conserva intactos caja física, contadores, historial diario, premios y GPS. Si la placa nueva creó un box vacío aparte, se fusiona automáticamente.
+                </div>
             </div>
             <div class="edit-group">
                 <label>Pin de Ubicación en el Mapa (Haz clic para mover):</label>
@@ -1625,12 +1640,40 @@
             renderMachineBoxes(machines.filter(m => m.name.toLowerCase().includes(query) || m.mac.toLowerCase().includes(query)));
         }
 
+        function onSelectLinkPlate() {
+            const sel = document.getElementById('edit-link-plate');
+            const macInp = document.getElementById('edit-mac');
+            if (sel && macInp && sel.value) {
+                macInp.value = sel.value.toUpperCase();
+            }
+        }
+
         function openEditModal(index) {
             if (index === undefined || index < 0 || !machines[index]) return;
             let m = machines[index];
             document.getElementById('edit-index').value = index;
             document.getElementById('edit-name').value = m.name || '';
             document.getElementById('edit-location').value = m.location || '';
+            const macInp = document.getElementById('edit-mac');
+            if (macInp) macInp.value = (m.mac || '').toUpperCase();
+
+            // Poblar selector rápido con otras placas detectadas (priorizando ONLINE)
+            const sel = document.getElementById('edit-link-plate');
+            if (sel) {
+                const others = machines
+                    .map((item, idx) => ({ item, idx }))
+                    .filter(x => x.idx !== index && x.item.mac && x.item.mac !== '00:00:00:00:00:00')
+                    .sort((a, b) => (b.item.is_online !== false ? 1 : 0) - (a.item.is_online !== false ? 1 : 0));
+                let opts = `<option value="">-- Mantener placa actual o escribir MAC abajo --</option>`;
+                others.forEach(({ item }) => {
+                    const st = item.is_online !== false ? '🟢 ONLINE' : '🔴 OFFLINE';
+                    const boxVal = getMachineBoxCLP(item);
+                    opts += `<option value="${item.mac.toUpperCase()}">${st} · ${item.name} (${item.mac.toUpperCase()}) · Caja $${boxVal.toLocaleString()}</option>`;
+                });
+                sel.innerHTML = opts;
+                sel.value = '';
+            }
+
             selectedLat = m.lat || -33.4489; selectedLng = m.lng || -70.6693;
             document.getElementById('edit-modal').style.display = 'flex';
             setTimeout(() => {
@@ -1652,11 +1695,54 @@
             let index = parseInt(document.getElementById('edit-index').value);
             if (isNaN(index) || index < 0 || !machines[index]) return;
             let m = machines[index];
-            m.name = document.getElementById('edit-name').value || 'Terminal Terreno';
-            m.location = document.getElementById('edit-location').value || 'Local por definir';
+            m.name = document.getElementById('edit-name').value.trim() || 'Terminal Terreno';
+            m.location = document.getElementById('edit-location').value.trim() || 'Local por definir';
             m.lat = selectedLat; m.lng = selectedLng;
+
+            let auditMsg = `Local: ${m.location}`;
+            const macInp = document.getElementById('edit-mac');
+            if (currentRole === 'gerencia' && macInp) {
+                const oldMac = (m.mac || '').trim().toUpperCase();
+                const newMac = macInp.value.trim().toUpperCase();
+                if (newMac && newMac !== oldMac) {
+                    if (newMac === '00:00:00:00:00:00' || newMac.length < 11) {
+                        alert('❌ Ingresa una MAC válida (ej: A4:CF:12:4A:9C:10).');
+                        return;
+                    }
+                    const dupIdx = machines.findIndex((item, idx) => idx !== index && (item.mac || '').trim().toUpperCase() === newMac);
+                    if (dupIdx !== -1) {
+                        const dup = machines[dupIdx];
+                        const ok = confirm(
+                            `¿Enlazar "${m.name}" a la placa "${dup.name}" (${newMac})?\n\n` +
+                            `• Se conservan intactos los contadores, caja física, historial diario y GPS de "${m.name}".\n` +
+                            `• Se eliminará la tarjeta duplicada "${dup.name}".`
+                        );
+                        if (!ok) return;
+
+                        // Traer señal Wi-Fi, estado online y eventos VendiQ QR nuevos (sin tocar contaduría física de m)
+                        if (dup.wifi !== undefined) m.wifi = dup.wifi;
+                        if (dup.is_online !== undefined) m.is_online = dup.is_online;
+                        if (dup.last_seen) m.last_seen = dup.last_seen;
+                        if (Array.isArray(dup.vendiqLogs) && dup.vendiqLogs.length > 0) {
+                            if (!Array.isArray(m.vendiqLogs)) m.vendiqLogs = [];
+                            const existingRefs = new Set(m.vendiqLogs.map(e => e && e.ref).filter(Boolean));
+                            dup.vendiqLogs.forEach(ev => {
+                                if (!ev || !ev.ref || !existingRefs.has(ev.ref)) {
+                                    m.vendiqLogs.push(ev);
+                                }
+                            });
+                        }
+                        machines.splice(dupIdx, 1);
+                    }
+                    m.mac = newMac;
+                    previousSalesState[newMac] = m.sales || 0;
+                    previousOnlineState[newMac] = m.is_online !== false;
+                    auditMsg = `Local: ${m.location} | Placa enlazada: ${oldMac} ➔ ${newMac}`;
+                }
+            }
+
             updateUI();
-            logAuditEvent("EDICIÓN DE TERMINAL", m.name, null, `Local: ${m.location}`);
+            logAuditEvent("EDICIÓN / ENLACE DE TERMINAL", m.name, null, auditMsg);
             closeEditModal();
         }
 
