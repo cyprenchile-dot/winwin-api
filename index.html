@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Inversiones WinWin SpA - Telemetría Pro</title>
+    <title>Inversiones WinWin SpA - Telemetría Pro + VendiQ</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
@@ -15,6 +15,7 @@
             --accent-yellow: #f59e0b;
             --accent-blue: #3b82f6;
             --accent-purple: #8b5cf6;
+            --accent-cyan: #06b6d4;
             --text-main: #f3f4f6;
             --text-muted: #9ca3af;
             --border-color: #1e293b;
@@ -82,8 +83,17 @@
         .machine-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
         .stat-box { background: rgba(255, 255, 255, 0.015); border: 1px solid rgba(255, 255, 255, 0.04); border-radius: 6px; padding: 8px; }
         .stat-box.telemetry-highlight { background: rgba(59, 130, 246, 0.05); border-color: rgba(59, 130, 246, 0.2); }
+        .stat-box.vendiq-highlight { background: rgba(6, 182, 212, 0.07); border: 1px solid rgba(6, 182, 212, 0.35); grid-column: 1 / -1; }
         .stat-box span { display: block; font-size: 0.55rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 2px; font-weight: 600; }
         .stat-box b { font-size: 0.95rem; color: #fff; font-weight: 800; }
+
+        .vendiq-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .vendiq-badge { font-size: 0.6rem; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
+        .vendiq-badge.ok { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+        .vendiq-badge.err { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+        .vendiq-log-list { max-height: 85px; overflow-y: auto; background: rgba(2, 6, 23, 0.55); border: 1px solid #1e293b; border-radius: 5px; padding: 5px 7px; font-size: 0.65rem; }
+        .vendiq-log-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+        .vendiq-log-row:last-child { border-bottom: none; }
 
         .machine-footer-actions { display: flex; gap: 5px; flex-wrap: wrap; }
         .btn-sm { padding: 5px 8px; font-size: 0.65rem; border-radius: 5px; border: none; font-weight: bold; cursor: pointer; flex: 1; text-align: center; }
@@ -132,7 +142,7 @@
         #edit-map { width: 100%; height: 220px; border-radius: 8px; margin-top: 8px; border: 1px solid var(--border-color); }
         .edit-actions { display: flex; gap: 8px; margin-top: 15px; }
 
-        #detail-modal .edit-box { max-width: 650px; background: #0d1527; border: 2px solid var(--accent-blue); max-height: 85vh; overflow-y: auto; }
+        #detail-modal .edit-box { max-width: 680px; background: #0d1527; border: 2px solid var(--accent-blue); max-height: 85vh; overflow-y: auto; }
 
         #print-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; justify-content: center; align-items: center; overflow-y: auto; padding: 10px; }
         .letter-page { background: #ffffff; color: #000000; width: 100%; max-width: 21.59cm; padding: 1.5cm; margin: auto; border-radius: 4px; box-shadow: 0 0 25px rgba(0,0,0,0.5); position: relative; }
@@ -151,6 +161,9 @@
             .close-modal-btn { display: none; }
             .letter-page { box-shadow: none; margin: 0; width: 100%; padding: 1cm; }
         }
+    
+        .uf-refresh-btn { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 4px; padding: 1px 6px; font-size: 0.65rem; cursor: pointer; font-weight: bold; }
+        .uf-refresh-btn:hover { background: rgba(251, 191, 36, 0.28); }
     </style>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -159,7 +172,7 @@
     <header>
         <div class="logo-area">
             <h1>INVERSIONES WINWIN SPA</h1>
-            <span>TELEMETRÍA Y CONTROL PRO (Piero & Daniel)</span>
+            <span>TELEMETRÍA Y CONTROL PRO + VENDI-Q (Piero & Daniel)</span>
         </div>
         <div class="status-badge" id="server-status">ONLINE</div>
         <div class="header-actions" style="margin-top: 8px;">
@@ -168,6 +181,7 @@
             <button class="btn btn-warning gerencia-only" onclick="resetDailySalesManual()">🔄 Reset Venta Hoy</button>
             <button class="btn" onclick="registerMachine()" id="btn-reg">+ Registrar MAC</button>
             <button class="btn btn-purple" onclick="openGlobalReport()" id="btn-global-report">📄 Informe Mensual / Flota</button>
+            <button class="btn btn-secondary gerencia-only" onclick="downloadDatabaseBackup()" id="btn-backup-db" style="background:#0f766e;">💾 Respaldo DB</button>
             <button class="btn btn-danger" onclick="resetGlobalBox()" id="btn-vaciar-global" style="flex:unset;">Vaciar Caja Global</button>
         </div>
     </header>
@@ -179,14 +193,28 @@
             <div class="subtext">Flota conectada</div>
         </div>
         <div class="card" style="border-left: 3px solid var(--accent-yellow);">
-            <h3>Venta Total Día</h3>
+            <h3>Venta Total Día (Efectivo)</h3>
             <div class="value" id="daily-sales">$0 CLP</div>
-            <div class="subtext">Automático 00:00 hrs (Chile)</div>
+            <div class="subtext" id="daily-sales-uf" style="color: #fbbf24;">≈ 0,00 UF hoy · 00:00 hrs (Chile)</div>
+        </div>
+        <div class="card" style="border-left: 3px solid #f59e0b; background: linear-gradient(145deg, #101728, #1c1917);">
+            <h3>Recaudado en UF (Día / Mes)</h3>
+            <div class="value" id="uf-month-total" style="color: #fbbf24;">0,00 UF</div>
+            <div class="subtext" id="uf-day-breakdown" style="color: #e2e8f0;">Hoy: 0,00 UF · Mes: $0 CLP</div>
+            <div class="subtext" id="uf-rate-meta" style="color: #94a3b8; display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:4px;">
+                <span id="uf-rate-text">UF: $41.534 (Mercado)</span>
+                <button type="button" class="uf-refresh-btn" onclick="fetchLiveUF(true)" title="Actualizar valor UF actual">↻</button>
+            </div>
+        </div>
+        <div class="card" style="border-left: 3px solid var(--accent-cyan);">
+            <h3>Venta VendiQ Hoy (QR)</h3>
+            <div class="value" id="vendiq-daily-total" style="color: #22d3ee;">$0 CLP</div>
+            <div class="subtext" id="vendiq-daily-games" style="color: #22d3ee;">0 juegos QR · ≈ 0,00 UF</div>
         </div>
         <div class="card" style="border-left: 3px solid var(--accent-blue);">
             <h3>Caja Global (Físico)</h3>
             <div class="value" id="box-total">$0 CLP</div>
-            <div class="subtext">Acumulado hasta retiro</div>
+            <div class="subtext">Solo efectivo (intacto)</div>
         </div>
         <div class="card" id="avg-performance-card" style="border-left: 3px solid var(--accent-green);">
             <h3>Venta Promedio / Máquina</h3>
@@ -393,9 +421,9 @@
 
         let machines = [];
         let dailyLedger = [];
-        let auditLogs = []; 
-        let previousSalesState = {}; 
-        let previousOnlineState = {}; 
+        let auditLogs = [];
+        let previousSalesState = {};
+        let previousOnlineState = {};
         let fleetMap = null;
         let fleetMarkers = [];
         let editMap = null;
@@ -410,7 +438,7 @@
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: '&copy; OpenStreetMap contributors'
             }).addTo(fleetMap);
-            
+
             loadFromLocalStorage();
             fetchTelemetry();
         });
@@ -433,11 +461,8 @@
                 const AudioContext = window.AudioContext || window.webkitAudioContext;
                 const audioCtx = new AudioContext();
                 if (audioCtx.state === 'suspended') { audioCtx.resume(); }
-
                 const now = audioCtx.currentTime;
-                const metallicTones = [2349.32, 3135.96, 4186.01]; 
-                
-                metallicTones.forEach((freq, idx) => {
+                [2349.32, 3135.96, 4186.01].forEach((freq, idx) => {
                     let osc = audioCtx.createOscillator();
                     let gain = audioCtx.createGain();
                     osc.type = 'triangle';
@@ -450,29 +475,7 @@
                     osc.start(now);
                     osc.stop(now + duration);
                 });
-
-                let bufferSize = audioCtx.sampleRate * 0.04; 
-                let buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-                let data = buffer.getChannelData(0);
-                for (let i = 0; i < bufferSize; i++) { data[i] = Math.random() * 2 - 1; }
-
-                let noise = audioCtx.createBufferSource();
-                noise.buffer = buffer;
-                let filter = audioCtx.createBiquadFilter();
-                filter.type = 'bandpass';
-                filter.frequency.setValueAtTime(4000, now);
-                filter.Q.setValueAtTime(4, now);
-                let noiseGain = audioCtx.createGain();
-                noiseGain.gain.setValueAtTime(0.4, now);
-                noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-                noise.connect(filter);
-                filter.connect(noiseGain);
-                noiseGain.connect(audioCtx.destination);
-                noise.start(now);
-                noise.stop(now + 0.04);
-            } catch(e) {
-                console.log("Audio bloqueado", e);
-            }
+            } catch(e) {}
         }
 
         function playAlertAlarmSound(isOnline) {
@@ -481,39 +484,21 @@
                 const AudioContext = window.AudioContext || window.webkitAudioContext;
                 const audioCtx = new AudioContext();
                 if (audioCtx.state === 'suspended') { audioCtx.resume(); }
-
                 const now = audioCtx.currentTime;
-                
-                if (isOnline) {
-                    [1046.50, 1318.51].forEach((freq, i) => {
-                        let osc = audioCtx.createOscillator();
-                        let gain = audioCtx.createGain();
-                        osc.type = 'sine';
-                        osc.frequency.setValueAtTime(freq, now + (i * 0.12));
-                        gain.gain.setValueAtTime(0.4, now + (i * 0.12));
-                        gain.gain.exponentialRampToValueAtTime(0.001, now + (i * 0.12) + 0.1);
-                        osc.connect(gain);
-                        gain.connect(audioCtx.destination);
-                        osc.start(now + (i * 0.12));
-                        osc.stop(now + (i * 0.12) + 0.1);
-                    });
-                } else {
-                    [330.00, 220.00].forEach((freq, i) => {
-                        let osc = audioCtx.createOscillator();
-                        let gain = audioCtx.createGain();
-                        osc.type = 'sawtooth';
-                        osc.frequency.setValueAtTime(freq, now + (i * 0.18));
-                        gain.gain.setValueAtTime(0.5, now + (i * 0.18));
-                        gain.gain.exponentialRampToValueAtTime(0.001, now + (i * 0.18) + 0.15);
-                        osc.connect(gain);
-                        gain.connect(audioCtx.destination);
-                        osc.start(now + (i * 0.18));
-                        osc.stop(now + (i * 0.18) + 0.15);
-                    });
-                }
-            } catch(e) {
-                console.log("Alarma de audio bloqueada", e);
-            }
+                let freqs = isOnline ? [1046.50, 1318.51] : [330.00, 220.00];
+                freqs.forEach((freq, i) => {
+                    let osc = audioCtx.createOscillator();
+                    let gain = audioCtx.createGain();
+                    osc.type = isOnline ? 'sine' : 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now + (i * 0.15));
+                    gain.gain.setValueAtTime(0.4, now + (i * 0.15));
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + (i * 0.15) + 0.12);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now + (i * 0.15));
+                    osc.stop(now + (i * 0.15) + 0.12);
+                });
+            } catch(e) {}
         }
 
         function getChileDateStr() {
@@ -522,6 +507,134 @@
             let month = String(now.getMonth() + 1).padStart(2, '0');
             let day = String(now.getDate()).padStart(2, '0');
             return `${year}-${month}-${day}`;
+        }
+
+        // ==========================================================
+        // MOTOR UF EN VIVO (Mercado Chile: mindicador.cl -> findic.cl -> caché)
+        // ==========================================================
+        const UF_FALLBACK_VALUE = 41533.99;
+        let currentUFValue = UF_FALLBACK_VALUE;
+        let currentUFSource = 'Ref. BCCh';
+        let currentUFDate = '';
+
+        function loadCachedUF() {
+            try {
+                const raw = localStorage.getItem('winwin_uf_cache');
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.value > 20000) {
+                        currentUFValue = Number(parsed.value);
+                        currentUFSource = parsed.source || 'Caché';
+                        currentUFDate = parsed.date || '';
+                    }
+                }
+            } catch (e) {}
+        }
+
+        async function fetchLiveUF(force = false) {
+            const todayStr = getChileDateStr();
+            if (!force) {
+                try {
+                    const raw = localStorage.getItem('winwin_uf_cache');
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        const ageMs = Date.now() - (parsed.fetchedAt || 0);
+                        if (parsed.date === todayStr && ageMs < 6 * 3600 * 1000 && parsed.value > 20000) {
+                            currentUFValue = Number(parsed.value);
+                            currentUFSource = parsed.source || 'Mercado';
+                            currentUFDate = parsed.date;
+                            updateUFMetaLabel();
+                            return;
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            const sources = [
+                { url: 'https://mindicador.cl/api/uf', name: 'BCCh/mindicador' },
+                { url: 'https://findic.cl/api/uf', name: 'BCCh/findic' }
+            ];
+
+            for (const s of sources) {
+                try {
+                    const res = await fetch(s.url, { signal: AbortSignal.timeout(5000) });
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    const serie = data && Array.isArray(data.serie) ? data.serie : [];
+                    if (serie.length > 0 && Number(serie[0].valor) > 20000) {
+                        currentUFValue = Number(serie[0].valor);
+                        currentUFSource = s.name;
+                        currentUFDate = todayStr;
+                        localStorage.setItem('winwin_uf_cache', JSON.stringify({
+                            value: currentUFValue,
+                            date: todayStr,
+                            source: currentUFSource,
+                            fetchedAt: Date.now()
+                        }));
+                        updateUFMetaLabel();
+                        updateUI(false);
+                        return;
+                    }
+                } catch (e) {}
+            }
+            updateUFMetaLabel();
+        }
+
+        function formatUF(clp) {
+            const uf = currentUFValue > 0 ? (clp / currentUFValue) : 0;
+            return uf.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' UF';
+        }
+
+        function updateUFMetaLabel() {
+            const el = document.getElementById('uf-rate-text');
+            if (!el) return;
+            const ufFmt = currentUFValue.toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            el.innerText = `UF: $${ufFmt} (${currentUFSource})`;
+        }
+
+        function getMonthlyTotals(todayStr) {
+            const monthPrefix = todayStr.slice(0, 7); // YYYY-MM
+            let monthCash = 0;
+            let monthVendiq = 0;
+            machines.forEach(m => {
+                if (m.dailyLogs && typeof m.dailyLogs === 'object') {
+                    Object.keys(m.dailyLogs).forEach(d => {
+                        if (d.startsWith(monthPrefix)) {
+                            monthCash += Number(m.dailyLogs[d]) || 0;
+                        }
+                    });
+                }
+                if (Array.isArray(m.vendiqLogs)) {
+                    m.vendiqLogs.forEach(ev => {
+                        if (ev && ev.status === 'OK' && typeof ev.date === 'string' && ev.date.startsWith(monthPrefix)) {
+                            monthVendiq += Number(ev.amount) || 0;
+                        }
+                    });
+                }
+            });
+            return { monthCash, monthVendiq, monthPrefix };
+        }
+
+        // Helper: calcula ventas VendiQ del día y acumulado desde m.vendiqLogs sin tocar contaduría física
+        function getVendiqStats(m, todayStr) {
+            let logs = Array.isArray(m.vendiqLogs) ? m.vendiqLogs : [];
+            let todayAmount = 0;
+            let todayGames = 0;
+            let totalAmount = 0;
+            let failedCount = 0;
+
+            logs.forEach(ev => {
+                if (ev.status === 'OK') {
+                    totalAmount += (ev.amount || 0);
+                    if (ev.date === todayStr || !ev.date) {
+                        todayAmount += (ev.amount || 0);
+                        todayGames += (ev.games || 0);
+                    }
+                } else {
+                    if (ev.date === todayStr) failedCount++;
+                }
+            });
+            return { logs, todayAmount, todayGames, totalAmount, failedCount };
         }
 
         function loadFromLocalStorage() {
@@ -541,20 +654,14 @@
                     let pA = JSON.parse(localAudit);
                     if (Array.isArray(pA)) auditLogs = pA;
                 }
-
                 if (machines.length === 0) {
                     machines = [
-                        { mac: "24:6F:28:01:02:03", name: "MG-001", location: "CAFÉ AKANE", lat: -33.4489, lng: -70.6693, sales: 6600, prizes: 0, wifi: -53, active: true, is_online: false, coinInitial: 3759, prizeInitial: 100, dailyLogs: {"2026-10-03": 5000, "2026-10-02": 254500}, withdrawalHistory: [] },
-                        { mac: "8C:8C:29:EE:87:1C", name: "MG-002", location: "Happy House", lat: -33.4500, lng: -70.6600, sales: 3000, prizes: 13, wifi: -60, active: true, is_online: false, coinInitial: 495, prizeInitial: 19, dailyLogs: {"2026-10-03": 0, "2026-10-02": 137100}, withdrawalHistory: [] },
-                        { mac: "20:50:0D:8C:27:A8", name: "MG-005", location: "ARAMCO CHICUREO", lat: -33.3000, lng: -70.7000, sales: 2000, prizes: 0, wifi: -58, active: true, is_online: true, coinInitial: 574, prizeInitial: 16, dailyLogs: {"2026-10-03": 2000, "2026-10-02": 12500}, withdrawalHistory: [] },
-                        { mac: "20:50:0D:1A:23:B4", name: "MG-004", location: "ARAMCO CHICUREO", lat: -33.3100, lng: -70.7100, sales: 1200, prizes: 0, wifi: -62, active: true, is_online: true, coinInitial: 2594, prizeInitial: 635, dailyLogs: {"2026-10-03": 2300, "2026-10-02": 15500}, withdrawalHistory: [] }
+                        { mac: "24:6F:28:01:02:03", name: "MG-001", location: "CAFÉ AKANE", lat: -33.4489, lng: -70.6693, sales: 6600, prizes: 0, wifi: -53, active: true, is_online: false, coinInitial: 3759, prizeInitial: 100, dailyLogs: {}, vendiqLogs: [], withdrawalHistory: [] }
                     ];
                     saveToLocalStorage();
                 }
                 updateUI();
-            } catch (e) {
-                console.log("Error cargando LocalStorage", e);
-            }
+            } catch (e) {}
         }
 
         function saveToLocalStorage() {
@@ -564,9 +671,7 @@
                     localStorage.setItem('winwin_ledger', JSON.stringify(dailyLedger));
                     localStorage.setItem('winwin_audit', JSON.stringify(auditLogs));
                 }
-            } catch (e) {
-                console.log("Error guardando LocalStorage", e);
-            }
+            } catch (e) {}
         }
 
         function logAuditEvent(action, machineName, operator, details) {
@@ -629,9 +734,7 @@
         function formatMechanicalCounter(value) {
             let str = String(value || 0).padStart(6, '0');
             let html = '<div class="mechanical-counter">';
-            for(let char of str) {
-                html += `<div class="counter-digit">${char}</div>`;
-            }
+            for(let char of str) html += `<div class="counter-digit">${char}</div>`;
             html += '</div>';
             return html;
         }
@@ -648,8 +751,8 @@
 
         function formatWifiVisual(dBm) {
             let info = getWifiDetails(dBm);
-            let activeBars = info.level === 4 ? 4 : (info.level === 3 ? 3 : (info.level === 2 ? 2 : (info.level === 1 ? 1 : (info.level === 0.5 ? 1 : 0))));
-            let html = `
+            let activeBars = info.level === 4 ? 4 : (info.level === 3 ? 3 : (info.level === 2 ? 2 : (info.level >= 0.5 ? 1 : 0)));
+            return `
                 <div class="wifi-visual-container">
                     <div class="wifi-header-row">
                         <span style="color: ${info.color}; font-weight: 800;">${info.label}</span>
@@ -663,7 +766,6 @@
                     </div>
                 </div>
             `;
-            return html;
         }
 
         function saveStateAndSync() {
@@ -677,9 +779,7 @@
                 body: JSON.stringify({ machines: machines, dailyLedger: dailyLedger, auditLogs: auditLogs })
             })
             .catch(e => console.log("Sincronización pendiente", e))
-            .finally(() => {
-                setTimeout(() => { isSyncing = false; }, 1500);
-            });
+            .finally(() => { setTimeout(() => { isSyncing = false; }, 1500); });
         }
 
         async function fetchTelemetry() {
@@ -693,12 +793,9 @@
                         data.machines.forEach(newM => {
                             let oldOnline = previousOnlineState[newM.mac];
                             let currentOnline = newM.is_online !== false;
-                            if (oldOnline !== undefined && oldOnline !== currentOnline) {
-                                playAlertAlarmSound(currentOnline);
-                            }
+                            if (oldOnline !== undefined && oldOnline !== currentOnline) playAlertAlarmSound(currentOnline);
                             previousOnlineState[newM.mac] = currentOnline;
                         });
-
                         machines = data.machines;
                         if(data.dailyLedger) dailyLedger = data.dailyLedger;
                         if(data.auditLogs && Array.isArray(data.auditLogs)) auditLogs = data.auditLogs;
@@ -717,10 +814,7 @@
         function resetDailySalesManual() {
             let pin = prompt("🔒 Ingresa la clave de seguridad para reiniciar la Venta del Día de TODA la flota:");
             if (pin === null) return;
-            if (pin.trim() !== ADMIN_RESET_PIN) {
-                alert("❌ Clave incorrecta. Operación cancelada.");
-                return;
-            }
+            if (pin.trim() !== ADMIN_RESET_PIN) { alert("❌ Clave incorrecta."); return; }
             if (confirm("¿Estás seguro de reiniciar las ventas de hoy a $0 CLP para TODAS las máquinas?")) {
                 let todayStr = getChileDateStr();
                 machines.forEach(m => {
@@ -728,8 +822,7 @@
                     m.dailyLogs[todayStr] = 0;
                 });
                 updateUI();
-                logAuditEvent("RESET VENTA DÍA (GLOBAL)", "Toda la Flota", null, `Ventas del día (${todayStr}) restablecidas a $0 CLP con clave de seguridad`);
-                alert("✅ Ventas de hoy restablecidas a $0 CLP en toda la flota con éxito.");
+                logAuditEvent("RESET VENTA DÍA (GLOBAL)", "Toda la Flota", null, `Ventas del día (${todayStr}) restablecidas a $0 CLP`);
             }
         }
 
@@ -738,141 +831,93 @@
             let m = machines[index];
             let todayStr = getChileDateStr();
             let currentTodaySales = (m.dailyLogs && m.dailyLogs[todayStr]) ? m.dailyLogs[todayStr] : 0;
-
-            let pin = prompt(`🔒 Ingresa la clave de seguridad para borrar la Venta del Día ($${currentTodaySales.toLocaleString()} CLP) de "${m.name}":`);
+            let pin = prompt(`🔒 Clave de seguridad para borrar la Venta del Día ($${currentTodaySales.toLocaleString()} CLP) de "${m.name}":`);
             if (pin === null) return;
-            if (pin.trim() !== ADMIN_RESET_PIN) {
-                alert("❌ Clave incorrecta. Operación cancelada.");
-                return;
-            }
-
-            if (confirm(`¿Confirmas reiniciar a $0 CLP la Venta del Día únicamente para "${m.name}"?`)) {
-                if (!m.dailyLogs || typeof m.dailyLogs !== 'object' || Array.isArray(m.dailyLogs)) {
-                    m.dailyLogs = {};
-                }
+            if (pin.trim() !== ADMIN_RESET_PIN) { alert("❌ Clave incorrecta."); return; }
+            if (confirm(`¿Reiniciar a $0 CLP la Venta del Día de "${m.name}"?`)) {
+                if (!m.dailyLogs || typeof m.dailyLogs !== 'object' || Array.isArray(m.dailyLogs)) m.dailyLogs = {};
                 m.dailyLogs[todayStr] = 0;
                 updateUI();
-                logAuditEvent("RESET VENTA DÍA (INDIVIDUAL)", m.name, null, `Venta del día (${todayStr}) reiniciada de $${currentTodaySales.toLocaleString()} CLP a $0 CLP con clave`);
-                alert(`✅ Venta del día de "${m.name}" restablecida a $0 CLP con éxito.`);
+                logAuditEvent("RESET VENTA DÍA (INDIVIDUAL)", m.name, null, `Venta del día (${todayStr}) reiniciada a $0 CLP`);
             }
         }
 
         function updateUI() {
             let totalDaily = 0;
-            let totalBox = 0; 
+            let totalBox = 0;
             let totalPrizes = 0;
             let onlineCount = 0;
-
-            let todayStr = getChileDateStr(); 
+            let totalVendiqToday = 0;
+            let totalVendiqGamesToday = 0;
+            let todayStr = getChileDateStr();
 
             machines.forEach(m => {
                 let currentSales = m.sales || 0;
-                
-                if (previousSalesState[m.mac] === undefined) {
-                    previousSalesState[m.mac] = currentSales;
-                }
-
-                let prevSales = previousSalesState[m.mac];
-                let salesDiff = currentSales - prevSales;
-                if (salesDiff < 0) salesDiff = 0;
-
+                if (previousSalesState[m.mac] === undefined) previousSalesState[m.mac] = currentSales;
+                let salesDiff = Math.max(0, currentSales - previousSalesState[m.mac]);
                 if (salesDiff > 0) {
-                    let coinsCount = Math.floor(salesDiff / 100); 
-                    for (let i = 0; i < coinsCount; i++) {
-                        setTimeout(() => playCoinDropSound(), i * 200); 
-                    }
+                    let coinsCount = Math.floor(salesDiff / 100);
+                    for (let i = 0; i < coinsCount; i++) setTimeout(() => playCoinDropSound(), i * 200);
                     triggerGreenPulse(m.mac);
                 }
                 previousSalesState[m.mac] = currentSales;
 
-                // 1. Contador Físico (Dinero Registrado - Caja Física Global)
+                // Contaduría física intacta
                 let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
                 let telemetryPulses = Math.floor(currentSales / 100);
                 let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
                 let cDelta = Math.max(0, cFinal - cInit);
-                let dineroRegistrado = cDelta * 100;
-                totalBox += dineroRegistrado;
+                totalBox += cDelta * 100;
 
-                // 2. Venta Día (Telemetría) - LECTURA DIRECTA PURA DEL SERVIDOR (SIN DOBLE CONTEO)
-                if (!m.dailyLogs || typeof m.dailyLogs !== 'object' || Array.isArray(m.dailyLogs)) {
-                    m.dailyLogs = {};
-                }
+                if (!m.dailyLogs || typeof m.dailyLogs !== 'object' || Array.isArray(m.dailyLogs)) m.dailyLogs = {};
+                if (m.dailyLogs[todayStr] === undefined || isNaN(m.dailyLogs[todayStr])) m.dailyLogs[todayStr] = 0;
+                totalDaily += m.dailyLogs[todayStr];
 
-                if (m.dailyLogs[todayStr] === undefined || isNaN(m.dailyLogs[todayStr])) {
-                    m.dailyLogs[todayStr] = 0;
-                }
+                // Contabilidad independiente VendiQ QR
+                let vq = getVendiqStats(m, todayStr);
+                totalVendiqToday += vq.todayAmount;
+                totalVendiqGamesToday += vq.todayGames;
 
-                // NOTA: El servidor app.py ya registra los pulsos en dailyLogs, aquí solo leemos el valor exacto.
-                let machineTodaySales = m.dailyLogs[todayStr];
-                totalDaily += machineTodaySales;
-
-                let isOnline = m.is_online !== false;
-                if (isOnline) onlineCount++;
+                if (m.is_online !== false) onlineCount++;
                 totalPrizes += (m.prizes || 0);
             });
 
             rebuildMasterLedgerAndChart(totalDaily);
 
             let avgPerMachine = machines.length > 0 ? totalDaily / machines.length : 0;
-            let avgStatusText = "";
-            let avgStatusColor = "";
-            let avgBorderColor = "";
+            let avgStatusText = avgPerMachine > 15000 ? "👑 EXCELENTE (> $15k)" :
+                                avgPerMachine >= 13000 ? "⭐ SOBRESALIENTE ($13k - $15k)" :
+                                avgPerMachine >= 11000 ? "⚡ MUY BUENO ($11k - $12.9k)" :
+                                avgPerMachine >= 9000  ? "🔹 BUENO ($9k - $10.9k)" :
+                                avgPerMachine >= 7000  ? "⚠️ REGULAR ($7k - $8.9k)" :
+                                avgPerMachine >= 4000  ? "📉 BAJO ($4k - $6.9k)" : "🚨 CRÍTICO (< $4k)";
+            let avgColor = avgPerMachine >= 13000 ? "#10b981" : (avgPerMachine >= 9000 ? "#3b82f6" : (avgPerMachine >= 7000 ? "#f59e0b" : "#ef4444"));
 
-            if (avgPerMachine > 15000) {
-                avgStatusText = "👑 EXCELENTE (> $15k)";
-                avgStatusColor = "#10b981";
-                avgBorderColor = "#10b981";
-            } else if (avgPerMachine >= 13000) {
-                avgStatusText = "⭐ SOBRESALIENTE ($13k - $15k)";
-                avgStatusColor = "#34d399";
-                avgBorderColor = "#34d399";
-            } else if (avgPerMachine >= 11000) {
-                avgStatusText = "⚡ MUY BUENO ($11k - $12.9k)";
-                avgStatusColor = "#3b82f6";
-                avgBorderColor = "#3b82f6";
-            } else if (avgPerMachine >= 9000) {
-                avgStatusText = "🔹 BUENO ($9k - $10.9k)";
-                avgStatusColor = "#60a5fa";
-                avgBorderColor = "#60a5fa";
-            } else if (avgPerMachine >= 7000) {
-                avgStatusText = "⚠️ REGULAR ($7k - $8.9k)";
-                avgStatusColor = "#f59e0b";
-                avgBorderColor = "#f59e0b";
-            } else if (avgPerMachine >= 4000) {
-                avgStatusText = "📉 BAJO ($4k - $6.9k)";
-                avgStatusColor = "#f97316";
-                avgBorderColor = "#f97316";
-            } else {
-                avgStatusText = "🚨 CRÍTICO (< $4k)";
-                avgStatusColor = "#ef4444";
-                avgBorderColor = "#ef4444";
-            }
-
-            let currentHour = new Date().getHours();
-            let operationalHours = Math.max(1, currentHour - 8);
+            let operationalHours = Math.max(1, new Date().getHours() - 8);
             let cashVelocity = Math.round(totalDaily / operationalHours);
+            let operationalPercent = machines.length > 0 ? Math.round((onlineCount / machines.length) * 100) : 0;
 
-            let totalMachines = machines.length;
-            let operationalPercent = totalMachines > 0 ? Math.round((onlineCount / totalMachines) * 100) : 0;
+            const monthly = getMonthlyTotals(todayStr);
+            const monthLabel = monthly.monthPrefix;
+            const qrMonthNote = monthly.monthVendiq > 0 ? ` (+ ${formatUF(monthly.monthVendiq)} QR)` : '';
 
             document.getElementById('daily-sales').innerText = `$${totalDaily.toLocaleString()} CLP`;
+            document.getElementById('daily-sales-uf').innerText = `≈ ${formatUF(totalDaily)} hoy · 00:00 hrs (Chile)`;
+            document.getElementById('uf-month-total').innerText = `${formatUF(monthly.monthCash)} mes`;
+            document.getElementById('uf-day-breakdown').innerText = `Hoy: ${formatUF(totalDaily)} · ${monthLabel}: $${monthly.monthCash.toLocaleString()} CLP${qrMonthNote}`;
+            updateUFMetaLabel();
+            document.getElementById('vendiq-daily-total').innerText = `$${totalVendiqToday.toLocaleString()} CLP`;
+            document.getElementById('vendiq-daily-games').innerText = `${totalVendiqGamesToday} juegos QR · ≈ ${formatUF(totalVendiqToday)}`;
             document.getElementById('box-total').innerText = `$${totalBox.toLocaleString()} CLP`;
             document.getElementById('total-prizes').innerText = `${totalPrizes} un.`;
             document.getElementById('active-terminals').innerText = onlineCount;
             document.getElementById('cash-velocity').innerText = `$${cashVelocity.toLocaleString()} / hr`;
             document.getElementById('fleet-operational-percent').innerText = `${operationalPercent}%`;
-            document.getElementById('fleet-operational-subtext').innerText = `${onlineCount} de ${totalMachines} online`;
-            
+            document.getElementById('fleet-operational-subtext').innerText = `${onlineCount} de ${machines.length} online`;
             document.getElementById('avg-machine-sales').innerText = `$${Math.round(avgPerMachine).toLocaleString()} CLP`;
-            let statusEl = document.getElementById('avg-machine-status');
-            if(statusEl) {
-                statusEl.innerText = avgStatusText;
-                statusEl.style.color = avgStatusColor;
-            }
-            let cardEl = document.getElementById('avg-performance-card');
-            if(cardEl) {
-                cardEl.style.borderLeft = `3px solid ${avgBorderColor}`;
-            }
+            document.getElementById('avg-machine-status').innerText = avgStatusText;
+            document.getElementById('avg-machine-status').style.color = avgColor;
+            document.getElementById('avg-performance-card').style.borderLeft = `3px solid ${avgColor}`;
 
             renderMachineBoxes(machines);
             renderLedger();
@@ -882,7 +927,6 @@
 
         function rebuildMasterLedgerAndChart(totalDaily) {
             let todayStr = getChileDateStr();
-            
             let dateMap = {};
             machines.forEach(m => {
                 if (m.dailyLogs) {
@@ -892,35 +936,20 @@
                     });
                 }
             });
-
             dateMap[todayStr] = { total: totalDaily, prizes: machines.reduce((acc, m) => acc + (m.prizes || 0), 0) };
+            dailyLedger = Object.keys(dateMap).map(date => ({ date, total: dateMap[date].total, prizes: dateMap[date].prizes || 0 }))
+                                             .sort((a, b) => b.date.localeCompare(a.date));
 
-            dailyLedger = Object.keys(dateMap).map(date => ({
-                date: date,
-                total: dateMap[date].total,
-                prizes: dateMap[date].prizes || 0
-            })).sort((a, b) => b.date.localeCompare(a.date));
-
-            let chartLabels = [];
-            let chartBarData = [];
-            let chartLineData = [];
+            let chartLabels = [], chartBarData = [], chartLineData = [];
             let activeMachinesCount = Math.max(1, machines.length);
-
             for (let i = 6; i >= 0; i--) {
-                let d = new Date();
-                d.setDate(d.getDate() - i);
-                let year = d.getFullYear();
-                let month = String(d.getMonth() + 1).padStart(2, '0');
-                let day = String(d.getDate()).padStart(2, '0');
-                let dateStr = `${year}-${month}-${day}`;
-                
-                chartLabels.push(`${day}/${month}`);
-
-                let dayTotal = (dateMap[dateStr]) ? dateMap[dateStr].total : 0;
+                let d = new Date(); d.setDate(d.getDate() - i);
+                let dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                chartLabels.push(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
+                let dayTotal = dateMap[dateStr] ? dateMap[dateStr].total : 0;
                 chartBarData.push(dayTotal);
                 chartLineData.push(Math.round(dayTotal / activeMachinesCount));
             }
-
             salesChart.data.labels = chartLabels;
             salesChart.data.datasets[0].data = chartBarData;
             salesChart.data.datasets[1].data = chartLineData;
@@ -931,10 +960,7 @@
         function triggerGreenPulse(mac) {
             setTimeout(() => {
                 let el = document.getElementById(`box-${mac}`);
-                if(el) {
-                    el.classList.add('pulse-active');
-                    setTimeout(() => el.classList.remove('pulse-active'), 2500);
-                }
+                if(el) { el.classList.add('pulse-active'); setTimeout(() => el.classList.remove('pulse-active'), 2500); }
             }, 100);
         }
 
@@ -942,31 +968,17 @@
             if (!fleetMap) return;
             fleetMarkers.forEach(marker => fleetMap.removeLayer(marker));
             fleetMarkers = [];
-
             listToRender.forEach(m => {
-                let lat = m.lat || -33.4489;
-                let lng = m.lng || -70.6693;
                 let isOnline = m.is_online !== false;
-                let pinColor = isOnline ? '#10b981' : '#ef4444'; 
-                let statusText = isOnline ? 'ONLINE' : 'OFFLINE';
-
-                let marker = L.circleMarker([lat, lng], {
-                    radius: 10,
-                    fillColor: pinColor,
-                    color: '#ffffff',
-                    weight: 2,
-                    opacity: 1,
-                    fillOpacity: 0.9
+                let marker = L.circleMarker([m.lat || -33.4489, m.lng || -70.6693], {
+                    radius: 10, fillColor: isOnline ? '#10b981' : '#ef4444', color: '#ffffff', weight: 2, opacity: 1, fillOpacity: 0.9
                 }).addTo(fleetMap);
-
                 let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
                 let telemetryPulses = Math.floor((m.sales || 0) / 100);
                 let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
-                let cDelta = Math.max(0, cFinal - cInit);
-                let dineroRegistrado = cDelta * 100;
-
-                let popupContent = `<b>${m.name}</b><br>📍 ${m.location || 'Sin local'}<br>Estado: <b>${statusText}</b><br>💰 Dinero Registrado: $${dineroRegistrado.toLocaleString()} CLP`;
-                marker.bindPopup(popupContent);
+                let dineroRegistrado = Math.max(0, cFinal - cInit) * 100;
+                let vq = getVendiqStats(m, getChileDateStr());
+                marker.bindPopup(`<b>${m.name}</b><br>📍 ${m.location || 'Sin local'}<br>💵 Efectivo: $${dineroRegistrado.toLocaleString()} CLP<br>💳 VendiQ QR Hoy: $${vq.todayAmount.toLocaleString()} CLP`);
                 fleetMarkers.push(marker);
             });
         }
@@ -995,7 +1007,6 @@
             }
 
             let todayStr = getChileDateStr();
-
             let sortedList = [...listToRender].sort((a, b) => {
                 let salesA = (a.dailyLogs && a.dailyLogs[todayStr]) ? a.dailyLogs[todayStr] : 0;
                 let salesB = (b.dailyLogs && b.dailyLogs[todayStr]) ? b.dailyLogs[todayStr] : 0;
@@ -1013,41 +1024,66 @@
                 };
 
                 let isOnline = m.is_online !== false;
-                let connClass = isOnline ? 'online' : 'offline';
-                let connText = isOnline ? 'ONLINE' : 'OFFLINE';
-
                 if (m.coinInitial === undefined) m.coinInitial = 3768;
                 let cInit = m.coinInitial;
                 let telemetryPulses = Math.floor((m.sales || 0) / 100);
                 let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
                 let cDelta = Math.max(0, cFinal - cInit);
-                let dineroRegistrado = cDelta * 100; 
-
+                let dineroRegistrado = cDelta * 100;
                 let machineTodaySales = (m.dailyLogs && m.dailyLogs[todayStr]) ? m.dailyLogs[todayStr] : 0;
+
+                // Box independiente VendiQ QR (NO modifica contaduría física)
+                let vq = getVendiqStats(m, todayStr);
+                let vendiqRowsHtml = '';
+                if (vq.logs.length > 0) {
+                    vq.logs.slice(0, 6).forEach(ev => {
+                        let isOk = ev.status === 'OK';
+                        let badge = isOk
+                            ? `<span class="vendiq-badge ok">OK ${ev.pulses_ok}/${ev.pulses_req}</span>`
+                            : `<span class="vendiq-badge err">ANULADO ${ev.pulses_ok}/${ev.pulses_req}</span>`;
+                        let montoTxt = isOk ? `$${(ev.amount || 0).toLocaleString()}` : `$${(ev.orig_amount || 0).toLocaleString()}`;
+                        vendiqRowsHtml += `
+                            <div class="vendiq-log-row">
+                                <span style="color:#94a3b8; font-family:monospace;">🕒 ${ev.time || '--:--'}</span>
+                                <b style="font-size:0.7rem; color:${isOk ? '#22d3ee' : '#f87171'};">${montoTxt} (${ev.games || 0} jg)</b>
+                                ${badge}
+                            </div>`;
+                    });
+                } else {
+                    vendiqRowsHtml = `<div style="color:var(--text-muted); text-align:center; padding:4px;">Sin ventas VendiQ registradas aún</div>`;
+                }
 
                 let dailyLogsHtml = '';
                 if (m.dailyLogs && Object.keys(m.dailyLogs).length > 0) {
-                    dailyLogsHtml = `<div class="daily-log-box"><h4>📅 Desglose Ventas Día a Día</h4>`;
-                    let sortedDates = Object.keys(m.dailyLogs).sort().reverse();
-                    sortedDates.forEach(date => {
-                        let amount = m.dailyLogs[date];
-                        dailyLogsHtml += `<div class="daily-log-row"><span>${date}</span> <b>$${amount.toLocaleString()} CLP</b></div>`;
+                    dailyLogsHtml = `<div class="daily-log-box"><h4>📅 Desglose Efectivo Día a Día</h4>`;
+                    Object.keys(m.dailyLogs).sort().reverse().forEach(date => {
+                        dailyLogsHtml += `<div class="daily-log-row"><span>${date}</span> <b>$${m.dailyLogs[date].toLocaleString()} CLP</b></div>`;
                     });
                     dailyLogsHtml += `</div>`;
                 }
 
                 let statsHtml = `
                     <div class="stat-box telemetry-highlight">
-                        <span>VENTA DÍA (TELEMETRÍA)</span>
+                        <span>VENTA DÍA (EFECTIVO)</span>
                         <b style="color: #38bdf8; font-size: 1.05rem;">$${machineTodaySales.toLocaleString()} CLP</b>
                     </div>
                     <div class="stat-box">
-                        <span>DINERO REGISTRADO</span>
+                        <span>DINERO REGISTRADO (FÍSICO)</span>
                         <b style="color: var(--accent-green); font-size: 1.05rem;">$${dineroRegistrado.toLocaleString()} CLP</b>
+                    </div>
+                    <div class="stat-box vendiq-highlight">
+                        <div class="vendiq-header">
+                            <div>
+                                <span style="color:#22d3ee;">💳 VENTAS VENDI-Q QR (SEPARADO DE CONTADURÍA)</span>
+                                <b style="color:#22d3ee; font-size:1.02rem;">$${vq.todayAmount.toLocaleString()} CLP</b>
+                                <small style="color:#94a3b8; margin-left:6px;">(${vq.todayGames} juegos hoy)</small>
+                            </div>
+                        </div>
+                        <div class="vendiq-log-list">${vendiqRowsHtml}</div>
                     </div>
                     <div class="stat-box" style="grid-column: 1 / -1;">
                         <div class="counter-label-row">
-                            <span>CONTADOR MONEDAS (INICIAL: ${cInit} ➔ FINAL: ${cFinal})</span>
+                            <span>CONTADOR MONEDAS FÍSICAS (INI: ${cInit} ➔ FIN: ${cFinal})</span>
                             <span style="color: var(--accent-green); font-weight:bold;">ENTRADAS: ${cDelta} UN.</span>
                         </div>
                         ${formatMechanicalCounter(cFinal)}
@@ -1056,44 +1092,31 @@
                         <span>SEÑAL WI-FI</span>
                         ${formatWifiVisual(m.wifi)}
                     </div>
-                    <div style="grid-column: 1 / -1;">
-                        ${dailyLogsHtml}
-                    </div>
+                    <div style="grid-column: 1 / -1;">${dailyLogsHtml}</div>
                 `;
 
                 if (currentRole === 'gerencia') {
                     if (m.prizeInitial === undefined) m.prizeInitial = 1164;
-                    let pInit = m.prizeInitial;
-                    let pDelta = m.prizes || 0; 
-                    let pFinal = pInit + pDelta;
-
+                    let pInit = m.prizeInitial, pDelta = m.prizes || 0, pFinal = pInit + pDelta;
                     statsHtml += `
                         <div class="stat-box" style="grid-column: 1 / -1;">
                             <div class="counter-label-row">
-                                <span>PREMIOS MANUAL (INICIAL: ${pInit} ➔ FINAL: ${pFinal})</span>
+                                <span>PREMIOS MANUAL (INI: ${pInit} ➔ FIN: ${pFinal})</span>
                                 <span style="color: var(--accent-purple); font-weight:bold;">ENTREGADOS: ${pDelta} UN.</span>
                             </div>
                             ${formatMechanicalCounter(pFinal)}
-                        </div>
-                    `;
+                        </div>`;
                 }
 
-                let actionsHtml = '';
-                if (currentRole === 'gerencia') {
-                    actionsHtml = `
-                        <button class="btn-sm btn-counter" onclick="openCounterModal(${index})">🔢 Contadores</button>
-                        <button class="btn-sm btn-edit" onclick="openEditModal(${index})">✏️ Editar</button>
-                        <button class="btn-sm btn-pause" onclick="toggleMachine(${index})">${m.active !== false ? 'Pausar' : 'Activar'}</button>
-                        <button class="btn-sm btn-danger" onclick="resetMachineBox(${index})">Vaciar Box</button>
-                        <button class="btn-sm btn-reset-day" onclick="resetMachineDailySales(${index})" title="Borrar venta del día con clave">🔄 Reset Día</button>
-                        <button class="btn-sm btn-report" onclick="openMachineReport(${index})">📄 Informe</button>
-                        <button class="btn-sm btn-delete" onclick="deleteMachine(${index})">🗑</button>
-                    `;
-                } else {
-                    actionsHtml = `
-                        <button class="btn-sm btn-report" onclick="openMachineReport(${index})">📄 Ver Informe Transparencia</button>
-                    `;
-                }
+                let actionsHtml = currentRole === 'gerencia' ? `
+                    <button class="btn-sm btn-counter" onclick="openCounterModal(${index})">🔢 Contadores</button>
+                    <button class="btn-sm btn-edit" onclick="openEditModal(${index})">✏️ Editar</button>
+                    <button class="btn-sm btn-pause" onclick="toggleMachine(${index})">${m.active !== false ? 'Pausar' : 'Activar'}</button>
+                    <button class="btn-sm btn-danger" onclick="resetMachineBox(${index})">Vaciar Box</button>
+                    <button class="btn-sm btn-reset-day" onclick="resetMachineDailySales(${index})">🔄 Reset Día</button>
+                    <button class="btn-sm btn-report" onclick="openMachineReport(${index})">📄 Informe</button>
+                    <button class="btn-sm btn-delete" onclick="deleteMachine(${index})">🗑</button>
+                ` : `<button class="btn-sm btn-report" onclick="openMachineReport(${index})">📄 Ver Informe Transparencia</button>`;
 
                 let rankBadge = rankIndex === 0 && machineTodaySales > 0 ? `<span style="font-size:0.6rem; color:var(--accent-yellow);">👑 #1 Ranking</span>` : '';
 
@@ -1105,16 +1128,12 @@
                             <div class="machine-location">📍 ${m.location || 'Local por definir'}</div>
                         </div>
                         <div class="led-indicator">
-                            <span class="led-dot ${connClass}"></span>
-                            <span style="color: ${isOnline ? 'var(--accent-green)' : 'var(--accent-red)'};">${connText}</span>
+                            <span class="led-dot ${isOnline ? 'online' : 'offline'}"></span>
+                            <span style="color: ${isOnline ? 'var(--accent-green)' : 'var(--accent-red)'};">${isOnline ? 'ONLINE' : 'OFFLINE'}</span>
                         </div>
                     </div>
-                    <div class="machine-stats-grid">
-                        ${statsHtml}
-                    </div>
-                    <div class="machine-footer-actions">
-                        ${actionsHtml}
-                    </div>
+                    <div class="machine-stats-grid">${statsHtml}</div>
+                    <div class="machine-footer-actions">${actionsHtml}</div>
                 `;
                 container.appendChild(boxDiv);
             });
@@ -1125,16 +1144,32 @@
             let m = machines[index];
             let todayStr = getChileDateStr();
             let machineTodaySales = (m.dailyLogs && m.dailyLogs[todayStr]) ? m.dailyLogs[todayStr] : 0;
-
             let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
             let telemetryPulses = Math.floor((m.sales || 0) / 100);
             let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
             let cDelta = Math.max(0, cFinal - cInit);
             let dineroRegistrado = cDelta * 100;
+            let vq = getVendiqStats(m, todayStr);
+
+            let vendiqTableHtml = `<div class="daily-log-box" style="max-height: 180px; font-size:0.75rem; margin-bottom:10px;"><h4 style="color:#22d3ee;">💳 Historial Detallado VendiQ QR (con Hora Exacta)</h4>`;
+            if (vq.logs.length > 0) {
+                vq.logs.forEach(ev => {
+                    let isOk = ev.status === 'OK';
+                    vendiqTableHtml += `
+                        <div class="daily-log-row">
+                            <span>${ev.date || ''} <b>${ev.time || ''}</b></span>
+                            <span>$${(isOk ? ev.amount : ev.orig_amount || 0).toLocaleString()} (${ev.games || 0} jg · ${ev.pulses_ok}/${ev.pulses_req})</span>
+                            <b style="color:${isOk ? '#10b981' : '#ef4444'};">${ev.status}</b>
+                        </div>`;
+                });
+            } else {
+                vendiqTableHtml += `<div style="color:var(--text-muted); padding:8px; text-align:center;">Sin eventos VendiQ registrados.</div>`;
+            }
+            vendiqTableHtml += `</div>`;
 
             let fullLogsHtml = '';
             if (m.dailyLogs && Object.keys(m.dailyLogs).length > 0) {
-                fullLogsHtml = `<div class="daily-log-box" style="max-height: 150px; font-size:0.75rem;"><h4>📅 Historial Completo Desglose Día a Día</h4>`;
+                fullLogsHtml = `<div class="daily-log-box" style="max-height: 150px; font-size:0.75rem;"><h4>📅 Historial Efectivo Día a Día</h4>`;
                 Object.keys(m.dailyLogs).sort().reverse().forEach(date => {
                     fullLogsHtml += `<div class="daily-log-row"><span>${date}</span> <b>$${m.dailyLogs[date].toLocaleString()} CLP</b></div>`;
                 });
@@ -1145,9 +1180,11 @@
                 <h2>🔍 Vista Ampliada: ${m.name}</h2>
                 <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:10px;">MAC: <code>${m.mac}</code> | Local: ${m.location}</p>
                 <div style="background: rgba(59,130,246,0.08); padding: 12px; border-radius: 8px; border: 1px solid rgba(59,130,246,0.3); margin-bottom: 12px;">
-                    <p style="font-size:0.8rem; color:#38bdf8;"><b>Venta Estricta de Hoy:</b> $${machineTodaySales.toLocaleString()} CLP</p>
+                    <p style="font-size:0.8rem; color:#38bdf8;"><b>Venta Efectivo Hoy:</b> $${machineTodaySales.toLocaleString()} CLP</p>
                     <p style="font-size:0.8rem; color:var(--accent-green);"><b>Caja Física Acumulada:</b> $${dineroRegistrado.toLocaleString()} CLP (${cDelta} monedas)</p>
+                    <p style="font-size:0.8rem; color:#22d3ee;"><b>Ventas VendiQ QR Hoy:</b> $${vq.todayAmount.toLocaleString()} CLP (${vq.todayGames} juegos confirmados)</p>
                 </div>
+                ${vendiqTableHtml}
                 ${fullLogsHtml}
                 <div class="edit-actions" style="margin-top: 15px;">
                     <button class="btn btn-secondary" onclick="closeDetailModal()">Cerrar Vista</button>
@@ -1165,17 +1202,14 @@
             let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
             document.getElementById('modal-coin-init').value = cInit;
             let telemetryPulses = Math.floor((m.sales || 0) / 100);
-            let cFinalCurrent = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
-            document.getElementById('modal-coin-final').value = cFinalCurrent;
-            
+            document.getElementById('modal-coin-final').value = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
             if (currentRole === 'cliente') {
                 document.getElementById('gerencia-counter-section').style.display = 'none';
             } else {
                 document.getElementById('gerencia-counter-section').style.display = 'block';
                 let pInit = m.prizeInitial !== undefined ? m.prizeInitial : 1164;
                 document.getElementById('modal-prize-init').value = pInit;
-                let pFinalCurrent = pInit + (m.prizes || 0);
-                document.getElementById('modal-prize-final').value = pFinalCurrent;
+                document.getElementById('modal-prize-final').value = pInit + (m.prizes || 0);
             }
             document.getElementById('counter-modal').style.display = 'flex';
         }
@@ -1191,33 +1225,21 @@
             if (rawInit !== "") m.coinInitial = parseInt(rawInit);
             let telemetryPulses = Math.floor((m.sales || 0) / 100);
             let rawFinalNum = 0;
-            if (rawFinal !== "") {
-                rawFinalNum = parseInt(rawFinal);
-                m.coinManualBase = rawFinalNum - telemetryPulses;
-            }
-            let prizeChangesStr = "";
-            let rawPFinalNum = 0;
+            if (rawFinal !== "") { rawFinalNum = parseInt(rawFinal); m.coinManualBase = rawFinalNum - telemetryPulses; }
             if (currentRole === 'gerencia') {
                 let rawPInit = document.getElementById('modal-prize-init').value;
                 let rawPFinal = document.getElementById('modal-prize-final').value;
                 if (rawPInit !== "") m.prizeInitial = parseInt(rawPInit);
-                if (rawPFinal !== "") {
-                    rawPFinalNum = parseInt(rawPFinal);
-                    let pInit = m.prizeInitial !== undefined ? m.prizeInitial : 1164;
-                    m.prizes = Math.max(0, rawPFinalNum - pInit);
-                }
-                prizeChangesStr = ` | Premios Ini: ${m.prizeInitial}, Premios Fin: ${rawPFinalNum}`;
+                if (rawPFinal !== "") m.prizes = Math.max(0, parseInt(rawPFinal) - (m.prizeInitial || 1164));
             }
             updateUI();
-            logAuditEvent("ACTUALIZACIÓN DE CONTADORES", m.name, null, `Monedas Ini: ${m.coinInitial}, Monedas Fin: ${rawFinalNum}${prizeChangesStr}`);
+            logAuditEvent("ACTUALIZACIÓN DE CONTADORES", m.name, null, `Monedas Ini: ${m.coinInitial}, Monedas Fin: ${rawFinalNum}`);
             closeCounterModal();
-            alert("✅ Contadores físicos actualizados con éxito.");
         }
 
         function filterMachines() {
             let query = document.getElementById('searchInput').value.toLowerCase();
-            let filtered = machines.filter(m => m.name.toLowerCase().includes(query) || m.mac.toLowerCase().includes(query));
-            renderMachineBoxes(filtered);
+            renderMachineBoxes(machines.filter(m => m.name.toLowerCase().includes(query) || m.mac.toLowerCase().includes(query)));
         }
 
         function openEditModal(index) {
@@ -1226,30 +1248,17 @@
             document.getElementById('edit-index').value = index;
             document.getElementById('edit-name').value = m.name || '';
             document.getElementById('edit-location').value = m.location || '';
-            selectedLat = m.lat || -33.4489;
-            selectedLng = m.lng || -70.6693;
+            selectedLat = m.lat || -33.4489; selectedLng = m.lng || -70.6693;
             document.getElementById('edit-modal').style.display = 'flex';
             setTimeout(() => {
                 if (!editMap) {
                     editMap = L.map('edit-map').setView([selectedLat, selectedLng], 13);
-                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                        attribution: '&copy; OpenStreetMap contributors'
-                    }).addTo(editMap);
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(editMap);
                     editMarker = L.marker([selectedLat, selectedLng], { draggable: true }).addTo(editMap);
-                    editMarker.on('dragend', () => {
-                        let pos = editMarker.getLatLng();
-                        selectedLat = pos.lat;
-                        selectedLng = pos.lng;
-                    });
-                    editMap.on('click', (e) => {
-                        selectedLat = e.latlng.lat;
-                        selectedLng = e.latlng.lng;
-                        editMarker.setLatLng([selectedLat, selectedLng]);
-                    });
+                    editMarker.on('dragend', () => { let pos = editMarker.getLatLng(); selectedLat = pos.lat; selectedLng = pos.lng; });
+                    editMap.on('click', (e) => { selectedLat = e.latlng.lat; selectedLng = e.latlng.lng; editMarker.setLatLng([selectedLat, selectedLng]); });
                 } else {
-                    editMap.invalidateSize();
-                    editMap.setView([selectedLat, selectedLng], 13);
-                    editMarker.setLatLng([selectedLat, selectedLng]);
+                    editMap.invalidateSize(); editMap.setView([selectedLat, selectedLng], 13); editMarker.setLatLng([selectedLat, selectedLng]);
                 }
             }, 300);
         }
@@ -1260,22 +1269,19 @@
             let index = parseInt(document.getElementById('edit-index').value);
             if (isNaN(index) || index < 0 || !machines[index]) return;
             let m = machines[index];
-            let oldName = m.name;
             m.name = document.getElementById('edit-name').value || 'Terminal Terreno';
             m.location = document.getElementById('edit-location').value || 'Local por definir';
-            m.lat = selectedLat;
-            m.lng = selectedLng;
+            m.lat = selectedLat; m.lng = selectedLng;
             updateUI();
-            logAuditEvent("EDICIÓN DE TERMINAL", m.name, null, `Nombre cambiado de "${oldName}" a "${m.name}". Local: ${m.location}`);
+            logAuditEvent("EDICIÓN DE TERMINAL", m.name, null, `Local: ${m.location}`);
             closeEditModal();
-            alert("¡Información guardada con éxito!");
         }
 
         function resetGlobalBox() {
-            let operador = prompt("Arqueo global. Ingresa quién realiza el retiro (ej: Daniel):", "Daniel");
+            let operador = prompt("Arqueo global de EFECTIVO. ¿Quién realiza el retiro?", "Daniel");
             if (!operador) return;
-            let observacion = prompt("Ingresa alguna observación general del retiro global:", "Retiro general de flota");
-            if(confirm("¿Realizar el arqueo y vaciar la caja global de efectivo de toda la flota?")) {
+            let observacion = prompt("Observación del retiro global:", "Retiro general de flota");
+            if(confirm("¿Vaciar la caja global de efectivo de toda la flota?")) {
                 let fechaHora = new Date().toLocaleString();
                 let totalGlobalRecaudado = 0;
                 machines.forEach(m => {
@@ -1287,39 +1293,22 @@
                     totalGlobalRecaudado += dineroRecaudado;
                     let pInit = m.prizeInitial !== undefined ? m.prizeInitial : 1164;
                     let pDelta = m.prizes || 0;
-                    let pFinal = pInit + pDelta;
                     if (cDelta > 0 || m.box > 0 || pDelta > 0) {
                         if (!m.withdrawalHistory) m.withdrawalHistory = [];
-                        m.withdrawalHistory.unshift({
-                            date: fechaHora,
-                            operator: operador,
-                            amount: dineroRecaudado > 0 ? dineroRecaudado : m.box,
-                            coinInit: cInit,
-                            coinFinal: cFinal,
-                            coinsDelta: cDelta,
-                            prizesDelta: pDelta,
-                            note: observacion + " (Global)"
-                        });
-                        m.coinInitial = cFinal;
-                        m.coinManualBase = undefined;
-                        m.prizeInitial = pFinal;
-                        m.prizes = 0;
-                        m.sales = 0;
-                        m.box = 0;
-                        m.lastSalesCount = 0;
+                        m.withdrawalHistory.unshift({ date: fechaHora, operator: operador, amount: dineroRecaudado, coinInit: cInit, coinFinal: cFinal, coinsDelta: cDelta, prizesDelta: pDelta, note: observacion + " (Global)" });
+                        m.coinInitial = cFinal; m.coinManualBase = undefined; m.prizeInitial = pInit + pDelta; m.prizes = 0; m.sales = 0; m.box = 0;
                     }
                 });
                 updateUI();
-                logAuditEvent("CIERRE DE CAJA GLOBAL", "Toda la Flota", operador, `Monto total retirado: $${totalGlobalRecaudado.toLocaleString()} CLP`);
-                alert(`¡Retiro global registrado con éxito por ${operador}!`);
+                logAuditEvent("CIERRE DE CAJA GLOBAL", "Toda la Flota", operador, `Efectivo retirado: $${totalGlobalRecaudado.toLocaleString()} CLP`);
             }
         }
 
         function resetMachineBox(index) {
             if (index === undefined || index < 0 || !machines[index]) return;
             let m = machines[index];
-            let operador = prompt(`Cierre de caja para "${m.name}". Ingresa quién realiza el retiro:`, "Daniel");
-            if (!operador) return; 
+            let operador = prompt(`Cierre de caja EFECTIVO para "${m.name}". ¿Quién realiza el retiro?`, "Daniel");
+            if (!operador) return;
             let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
             let telemetryPulses = Math.floor((m.sales || 0) / 100);
             let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
@@ -1327,52 +1316,28 @@
             let dineroRecaudado = cDelta * 100;
             let pInit = m.prizeInitial !== undefined ? m.prizeInitial : 1164;
             let pDelta = m.prizes || 0;
-            let pFinal = pInit + pDelta;
-            let observacion = prompt("Ingresa alguna observación del cierre:", "Cierre OK");
+            let observacion = prompt("Observación del cierre:", "Cierre OK");
             if (!m.withdrawalHistory) m.withdrawalHistory = [];
-            
-            let closureRecord = {
-                date: new Date().toLocaleString(),
-                operator: operador,
-                amount: dineroRecaudado,
-                coinInit: cInit,
-                coinFinal: cFinal,
-                coinsDelta: cDelta,
-                prizesDelta: pDelta,
-                note: observacion || "Sin observaciones"
-            };
-
-            m.withdrawalHistory.unshift(closureRecord);
-
-            m.coinInitial = cFinal;
-            m.coinManualBase = undefined;
-            m.prizeInitial = pFinal;
-            m.prizes = 0;
-            m.sales = 0;
-            m.box = 0;
-            m.lastSalesCount = 0;
+            m.withdrawalHistory.unshift({ date: new Date().toLocaleString(), operator: operador, amount: dineroRecaudado, coinInit: cInit, coinFinal: cFinal, coinsDelta: cDelta, prizesDelta: pDelta, note: observacion || "Sin observaciones" });
+            m.coinInitial = cFinal; m.coinManualBase = undefined; m.prizeInitial = pInit + pDelta; m.prizes = 0; m.sales = 0; m.box = 0;
             playAlertAlarmSound(true);
             updateUI();
-            logAuditEvent("CIERRE DE CAJA INDIVIDUAL", m.name, operador, `Recaudado: $${dineroRecaudado.toLocaleString()} CLP`);
-            alert(`✅ Cierre registrado con éxito.`);
+            logAuditEvent("CIERRE DE CAJA INDIVIDUAL", m.name, operador, `Efectivo recaudado: $${dineroRecaudado.toLocaleString()} CLP`);
         }
 
         function toggleMachine(index) {
             if (index === undefined || index < 0 || !machines[index]) return;
             machines[index].active = !machines[index].active;
-            let statusStr = machines[index].active ? "Activada" : "Pausada";
             playAlertAlarmSound(machines[index].active);
             updateUI();
-            logAuditEvent("CAMBIO DE ESTADO", machines[index].name, null, `Máquina ${statusStr}`);
+            logAuditEvent("CAMBIO DE ESTADO", machines[index].name, null, machines[index].active ? "Activada" : "Pausada");
         }
 
         function deleteMachine(index) {
             if (index === undefined || index < 0 || !machines[index]) return;
             let mName = machines[index].name;
-            if(confirm(`¿Estás seguro de eliminar permanentemente la máquina "${mName}"?`)) {
-                machines.splice(index, 1);
-                playAlertAlarmSound(false);
-                updateUI();
+            if(confirm(`¿Eliminar permanentemente "${mName}"?`)) {
+                machines.splice(index, 1); playAlertAlarmSound(false); updateUI();
                 logAuditEvent("ELIMINACIÓN DE TERMINAL", mName, null, "Terminal eliminado");
             }
         }
@@ -1380,166 +1345,73 @@
         function registerMachine() {
             let macInput = prompt("Ingresa la MAC del ESP32 (ej: 24:6F:28:...):");
             if(macInput) {
-                let nameInput = prompt("Nombre o ubicación (ej: Peluchera Local 1):");
-                let locInput = prompt("Ubicación del local (ej: Mall Plaza):", "Local Principal");
-                let newMachineName = nameInput || 'Terminal Terreno';
-                machines.push({ 
-                    mac: macInput, 
-                    name: newMachineName, 
-                    location: locInput || 'Local Principal',
-                    lat: -33.4489,
-                    lng: -70.6693,
-                    sales: 0, box: 0, prizes: 0, wifi: -50, active: true, 
-                    is_online: true,
-                    coinInitial: 3768, 
-                    prizeInitial: 1164, 
-                    dailyLogs: {}, withdrawalHistory: [] 
-                });
-                playAlertAlarmSound(true);
-                updateUI();
-                logAuditEvent("REGISTRO NUEVA MÁQUINA", newMachineName, null, `MAC registrada: ${macInput}`);
-                alert("¡Máquina registrada con éxito!");
+                let nameInput = prompt("Nombre (ej: Peluchera Local 1):");
+                let locInput = prompt("Ubicación del local:", "Local Principal");
+                machines.push({ mac: macInput, name: nameInput || 'Terminal Terreno', location: locInput || 'Local Principal', lat: -33.4489, lng: -70.6693, sales: 0, box: 0, prizes: 0, wifi: -50, active: true, is_online: true, coinInitial: 3768, prizeInitial: 1164, dailyLogs: {}, vendiqLogs: [], withdrawalHistory: [] });
+                playAlertAlarmSound(true); updateUI();
+                logAuditEvent("REGISTRO NUEVA MÁQUINA", nameInput || 'Terminal Terreno', null, `MAC: ${macInput}`);
             }
         }
 
         function openMachineReport(index) {
             if (index === undefined || index < 0 || !machines[index]) return;
-            const m = machines[index];
-            renderReportModalContent(m, null);
+            renderReportModalContent(machines[index], null);
         }
 
         function renderReportModalContent(m, historicalClosure = null) {
-            let cInit, cFinal, cDelta, dineroRegistrado;
+            let cInit = historicalClosure ? historicalClosure.coinInit : (m.coinInitial !== undefined ? m.coinInitial : 3768);
+            let telemetryPulses = Math.floor((m.sales || 0) / 100);
+            let cFinal = historicalClosure ? historicalClosure.coinFinal : ((m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses));
+            let cDelta = historicalClosure ? historicalClosure.coinsDelta : Math.max(0, cFinal - cInit);
+            let dineroRegistrado = historicalClosure ? historicalClosure.amount : cDelta * 100;
+            let vq = getVendiqStats(m, getChileDateStr());
 
-            if (historicalClosure) {
-                cInit = historicalClosure.coinInit;
-                cFinal = historicalClosure.coinFinal;
-                cDelta = historicalClosure.coinsDelta;
-                dineroRegistrado = historicalClosure.amount;
-            } else {
-                let lastClosure = (m.withdrawalHistory && m.withdrawalHistory.length > 0 && m.sales === 0) ? m.withdrawalHistory[0] : null;
-                if (lastClosure && lastClosure.coinInit !== undefined) {
-                    cInit = lastClosure.coinInit;
-                    cFinal = lastClosure.coinFinal;
-                    cDelta = lastClosure.coinsDelta;
-                    dineroRegistrado = lastClosure.amount;
-                } else {
-                    cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
-                    let telemetryPulses = Math.floor((m.sales || 0) / 100);
-                    cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
-                    cDelta = Math.max(0, cFinal - cInit);
-                    dineroRegistrado = cDelta * 100;
-                }
-            }
-
-            let pInit = m.prizeInitial !== undefined ? m.prizeInitial : 1164;
-            let pDelta = historicalClosure ? (historicalClosure.prizesDelta || 0) : (m.prizes || 0);
-            let pFinal = pInit + pDelta;
-
-            if (historicalClosure) {
-                document.getElementById('report-title').innerText = `COMPROBANTE DE CIERRE - ${m.name.toUpperCase()}`;
-                document.getElementById('report-date').innerText = `Fecha y Hora del Turno: ${historicalClosure.date}`;
-                document.getElementById('report-content-body').innerHTML = `
-                    <div style="margin-bottom: 15px; font-size: 0.85rem; background: #f8fafc; padding: 12px; border-radius: 6px; border: 1px solid #e2e8f0; color:#000;">
-                        <p><b>Terminal:</b> ${m.name}</p>
-                        <p><b>Ubicación del Local:</b> ${m.location || 'Local Principal'}</p>
-                        <p><b>Operador Responsable:</b> <span style="color: #2563eb; font-weight:bold; font-size:0.95rem;">${historicalClosure.operator}</span></p>
-                        <p><b>Observación:</b> ${historicalClosure.note}</p>
-                    </div>
-                    <p style="font-weight: bold; margin-bottom: 6px; color:#000;">📊 Auditoría de Monedas en este Cierre:</p>
-                    <table class="letter-table" style="margin-bottom: 15px;">
-                        <thead><tr><th>Concepto</th><th>Lectura Mecánica</th></tr></thead>
-                        <tbody>
-                            <tr><td>Contador Inicial (Inicio de Turno)</td><td>${cInit} un.</td></tr>
-                            <tr><td>Contador Final (Corte de Turno)</td><td>${cFinal} un.</td></tr>
-                            <tr><td><b>Total Monedas Ingresadas (Delta)</b></td><td><b>${cDelta} un.</b></td></tr>
-                            <tr><td><b>Premios Entregados en Turno</b></td><td><b>${historicalClosure.prizesDelta || 0} un.</b></td></tr>
-                        </tbody>
-                    </table>
-                    <p style="font-weight: bold; margin-bottom: 6px; color:#000;">💵 Liquidación de Efectivo de este Turno:</p>
-                    <table class="letter-table">
-                        <thead><tr><th>Detalle de Recaudación</th><th>Monto Líquido</th></tr></thead>
-                        <tbody>
-                            <tr>
-                                <td><b>Total Recaudado (${cDelta} monedas × $100)</b></td>
-                                <td style="font-size: 1.1rem; color: #059669; font-weight: bold;">$${dineroRegistrado.toLocaleString()} CLP</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                `;
-            } else {
-                let machineIndex = machines.findIndex(x => x.mac === m.mac);
-                let withdrawalsHtml = '';
-                if(m.withdrawalHistory && m.withdrawalHistory.length > 0) {
-                    m.withdrawalHistory.forEach((w, wIndex) => {
-                        let detalleMonedas = (w.coinsDelta !== undefined) ? ` (${w.coinsDelta} mon. / ${w.prizesDelta || 0} prem.)` : '';
-                        withdrawalsHtml += `
-                            <tr>
-                                <td>${w.date}</td>
-                                <td><b>${w.operator}</b></td>
-                                <td>$${w.amount.toLocaleString()} CLP${detalleMonedas}</td>
-                                <td>
-                                    ${w.note} 
-                                    <button style="background: #2563eb; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 0.65rem; cursor: pointer; font-weight: bold; margin-left: 8px; display: inline-block;" onclick="printSpecificClosureFromTable(${machineIndex}, ${wIndex})">📥 Imprimir Este</button>
-                                </td>
-                            </tr>`;
-                    });
-                } else {
-                    withdrawalsHtml = `<tr><td colspan="4" style="text-align:center;">Sin cierres aún.</td></tr>`;
-                }
-
-                document.getElementById('report-title').innerText = `INFORME FINANCIERO GENERAL - ${m.name.toUpperCase()}`;
-                document.getElementById('report-date').innerText = `Emisión: ${new Date().toLocaleString()}`;
-                document.getElementById('report-content-body').innerHTML = `
-                    <div style="margin-bottom: 12px; font-size: 0.8rem; line-height: 1.4; color:#000;">
-                        <p><b>MAC:</b> <code>${m.mac}</code></p>
-                        <p><b>Ubicación:</b> ${m.location || 'Local por definir'}</p>
-                        <p><b>Contador Monedas (Inicio ➔ Final):</b> ${cInit} ➔ ${cFinal} (Delta: ${cDelta} un. | $${dineroRegistrado.toLocaleString()} CLP)</p>
-                        <p><b>Contador Premios (Inicio ➔ Final):</b> ${pInit} ➔ ${pFinal} (Entregados: ${pDelta} un.)</p>
-                    </div>
-                    <p style="color:#000; font-weight:bold;">💵 Historial de Cierres de Caja:</p>
-                    <table class="letter-table" style="margin-top:5px; margin-bottom:15px;">
-                        <thead><tr><th>Fecha y Hora</th><th>Responsable</th><th>Monto Recaudado</th><th>Observación / Acción</th></tr></thead>
-                        <tbody>${withdrawalsHtml}</tbody>
-                    </table>
-                `;
-            }
-
-            document.getElementById('print-modal').style.display = 'flex';
-        }
-
-        function printSpecificClosureFromTable(machineIndex, closureIndex) {
-            let m = machines[machineIndex];
-            let targetClosure = m.withdrawalHistory[closureIndex];
-            renderReportModalContent(m, targetClosure);
-        }
-
-        function openGlobalReport() {
-            if (currentRole !== 'gerencia') return;
-            document.getElementById('report-title').innerText = `INFORME MENSUAL - FLOTA WINWIN`;
+            document.getElementById('report-title').innerText = `INFORME FINANCIERO - ${m.name.toUpperCase()}`;
             document.getElementById('report-date').innerText = `Emisión: ${new Date().toLocaleString()}`;
-            let totalRecaudado = 0;
-            let tableRows = '';
-            machines.forEach(m => {
-                let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
-                let telemetryPulses = Math.floor((m.sales || 0) / 100);
-                let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + telemetryPulses) : (cInit + telemetryPulses);
-                let cDelta = Math.max(0, cFinal - cInit);
-                let recMachine = cDelta * 100;
-                totalRecaudado += recMachine;
-                tableRows += `<tr><td><b>${m.name}</b></td><td>$${recMachine.toLocaleString()}</td><td>${m.active ? 'Activa' : 'Pausada'}</td></tr>`;
-            });
             document.getElementById('report-content-body').innerHTML = `
-                <p style="color:#000;"><b>Recaudación Total Flota:</b> $${totalRecaudado.toLocaleString()} CLP</p>
-                <table class="letter-table" style="margin-top:10px;">
-                    <thead><tr><th>Máquina</th><th>Recaudación</th><th>Estado</th></tr></thead>
-                    <tbody>${tableRows}</tbody>
-                </table>
+                <div style="margin-bottom: 12px; font-size: 0.8rem; line-height: 1.5; color:#000;">
+                    <p><b>MAC:</b> <code>${m.mac}</code> | <b>Ubicación:</b> ${m.location || 'Local por definir'}</p>
+                    <p><b>Efectivo Físico (Monedas ${cInit} ➔ ${cFinal}):</b> $${dineroRegistrado.toLocaleString()} CLP (${cDelta} mon.)</p>
+                    <p><b>Ventas Digitales VendiQ QR (Hoy, separado de efectivo):</b> $${vq.todayAmount.toLocaleString()} CLP (${vq.todayGames} juegos)</p>
+                </div>
             `;
             document.getElementById('print-modal').style.display = 'flex';
         }
 
+        function openGlobalReport() {
+            if (currentRole !== 'gerencia') return;
+            document.getElementById('report-title').innerText = `INFORME MENSUAL - FLOTA WINWIN + VENDIQ`;
+            document.getElementById('report-date').innerText = `Emisión: ${new Date().toLocaleString()}`;
+            let totalEf = 0, totalQr = 0, rows = '';
+            let todayStr = getChileDateStr();
+            machines.forEach(m => {
+                let cInit = m.coinInitial !== undefined ? m.coinInitial : 3768;
+                let cFinal = (m.coinManualBase !== undefined) ? (m.coinManualBase + Math.floor((m.sales || 0) / 100)) : (cInit + Math.floor((m.sales || 0) / 100));
+                let recEf = Math.max(0, cFinal - cInit) * 100;
+                let vq = getVendiqStats(m, todayStr);
+                totalEf += recEf; totalQr += vq.todayAmount;
+                rows += `<tr><td><b>${m.name}</b></td><td>$${recEf.toLocaleString()}</td><td>$${vq.todayAmount.toLocaleString()} (${vq.todayGames} jg)</td></tr>`;
+            });
+            document.getElementById('report-content-body').innerHTML = `
+                <p style="color:#000;"><b>Efectivo Físico Flota:</b> $${totalEf.toLocaleString()} CLP (${formatUF(totalEf)}) | <b>VendiQ QR Hoy:</b> $${totalQr.toLocaleString()} CLP (${formatUF(totalQr)})</p>
+                <p style="color:#333; font-size:0.78rem;"><b>Valor UF aplicado:</b> $${currentUFValue.toLocaleString('es-CL', {minimumFractionDigits: 2, maximumFractionDigits: 2})} CLP (${currentUFSource})</p>
+                <table class="letter-table"><thead><tr><th>Máquina</th><th>Efectivo Físico</th><th>VendiQ QR Hoy</th></tr></thead><tbody>${rows}</tbody></table>
+            `;
+            document.getElementById('print-modal').style.display = 'flex';
+        }
+
+        function downloadDatabaseBackup() {
+            if (currentRole !== 'gerencia') return;
+            window.open('https://winwin-api-v2.onrender.com/api/backup', '_blank');
+            logAuditEvent("RESPALDO BASE DE DATOS", "FLOTA COMPLETA", null, "Descarga manual JSON desde servidor");
+        }
+
         function closeReport() { document.getElementById('print-modal').style.display = 'none'; }
+
+        loadCachedUF();
+        updateUFMetaLabel();
+        fetchLiveUF(false);
+        setInterval(() => fetchLiveUF(false), 6 * 3600 * 1000);
 
         fetchTelemetry();
         setInterval(fetchTelemetry, 3000);
